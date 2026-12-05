@@ -85,6 +85,80 @@ MapGcdMmioSpace (
 }
 
 STATIC
+VOID
+ExcludeGoldfishBatteryFromMmio32 (
+  IN     FDT_CLIENT_PROTOCOL  *FdtClient,
+  IN OUT UINT64               *Mmio32Base,
+  IN OUT UINT64               *Mmio32Size
+  )
+{
+  EFI_STATUS    Status;
+  INT32         BatNode;
+  CONST UINT64  *Reg;
+  UINT32        RegSize;
+  UINT64        BatBase;
+  UINT64        BatSize;
+  UINT64        BatEnd;
+  UINT64        MmioEnd;
+  UINT64        AlignedEnd;
+  UINT64        Delta;
+
+  Status = FdtClient->FindCompatibleNode (
+                        FdtClient,
+                        "google,goldfish-battery",
+                        &BatNode
+                        );
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Status = FdtClient->GetNodeProperty (
+                        FdtClient,
+                        BatNode,
+                        "reg",
+                        (CONST VOID **)&Reg,
+                        &RegSize
+                        );
+  if (EFI_ERROR (Status) || (RegSize < 2 * sizeof (UINT64))) {
+    return;
+  }
+
+  BatBase = SwapBytes64 (Reg[0]);
+  BatSize = SwapBytes64 (Reg[1]);
+  if (BatSize == 0) {
+    return;
+  }
+
+  BatEnd  = BatBase + BatSize;
+  MmioEnd = *Mmio32Base + *Mmio32Size;
+  if ((BatEnd <= *Mmio32Base) || (BatBase >= MmioEnd)) {
+    return;
+  }
+
+  //
+  // crosvm allocates goldfish_battery from low_mmio (inside the 32-bit PCI
+  // MMIO aperture). Shift the PCI MMIO32 base above it so PciBusDxe never
+  // assigns a PCI BAR overlapping the battery page (which causes crosvm's
+  // mmio_bus.insert() to fail with Overlap and leave the PCI BAR unmapped).
+  //
+  AlignedEnd = ALIGN_VALUE (BatEnd, SIZE_1MB);
+  if (AlignedEnd < MmioEnd) {
+    Delta        = AlignedEnd - *Mmio32Base;
+    *Mmio32Base += Delta;
+    *Mmio32Size -= Delta;
+    DEBUG ((
+      DEBUG_INFO,
+      "%a: excluded goldfish_battery [0x%Lx+0x%Lx) from PCI Mem32 -> [0x%Lx+0x%Lx)\n",
+      __func__,
+      BatBase,
+      BatSize,
+      *Mmio32Base,
+      *Mmio32Size
+      ));
+  }
+}
+
+STATIC
 EFI_STATUS
 ProcessPciHost (
   OUT  UINT64  *IoBase,
@@ -388,6 +462,8 @@ ProcessPciHost (
     DEBUG ((DEBUG_ERROR, "%a: MMIO32 space empty\n", __func__));
     return EFI_PROTOCOL_ERROR;
   }
+
+  ExcludeGoldfishBatteryFromMmio32 (FdtClient, Mmio32Base, Mmio32Size);
 
   //
   // The dynamic PCD PcdPciExpressBaseAddress should have already been set,
