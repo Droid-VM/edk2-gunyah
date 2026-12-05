@@ -1,0 +1,55 @@
+diff --git a/DynamicTablesPkg/Library/FdtHwInfoParserLib/Pci/PciConfigSpaceParser.c b/DynamicTablesPkg/Library/FdtHwInfoParserLib/Pci/PciConfigSpaceParser.c
+index e67b38d..c8f5e01 100644
+--- a/DynamicTablesPkg/Library/FdtHwInfoParserLib/Pci/PciConfigSpaceParser.c
++++ b/DynamicTablesPkg/Library/FdtHwInfoParserLib/Pci/PciConfigSpaceParser.c
+@@ -246,6 +246,50 @@ ParseAddressMap (
+     Offset += PCI_SIZE_CELLS * sizeof (UINT32);
+   } // for
+ 
++  //
++  // crosvm allocates goldfish_battery from low_mmio (inside the 32-bit PCI
++  // MMIO aperture). Exclude the battery page from ACPI PCI0's MMIO32 window
++  // to match FdtPciHostBridgeLib and prevent Windows pci.sys from overlapping
++  // the Goldfish Battery MMIO region.
++  //
++  {
++    INT32         BatNode;
++    CONST UINT64  *BatReg;
++    INT32         BatRegSize;
++
++    BatNode = FdtNodeOffsetByCompatible (Fdt, -1, "google,goldfish-battery");
++    if (BatNode >= 0) {
++      BatReg = FdtGetProp (Fdt, BatNode, "reg", &BatRegSize);
++      if ((BatReg != NULL) && (BatRegSize >= (INT32)(2 * sizeof (UINT64)))) {
++        UINT64  BatBase;
++        UINT64  BatSize;
++        UINT64  BatEnd;
++        UINT64  AlignedEnd;
++
++        BatBase = Fdt64ToCpu (BatReg[0]);
++        BatSize = Fdt64ToCpu (BatReg[1]);
++        if (BatSize != 0) {
++          BatEnd     = BatBase + BatSize;
++          AlignedEnd = ALIGN_VALUE (BatEnd, SIZE_1MB);
++          for (Index = 0; Index < Count; Index++) {
++            UINT64  WinBase = PciAddressMapInfo[Index].CpuAddress;
++            UINT64  WinEnd  = WinBase + PciAddressMapInfo[Index].AddressSize;
++            if (((PciAddressMapInfo[Index].SpaceCode == 2) ||
++                 (PciAddressMapInfo[Index].SpaceCode == 3)) &&
++                (BatEnd > WinBase) && (BatBase < WinEnd) &&
++                (AlignedEnd < WinEnd))
++            {
++              UINT64  Delta = AlignedEnd - WinBase;
++              PciAddressMapInfo[Index].PciAddress  += Delta;
++              PciAddressMapInfo[Index].CpuAddress  += Delta;
++              PciAddressMapInfo[Index].AddressSize -= Delta;
++            }
++          }
++        }
++      }
++    }
++  }
++
+   PciInfo->Mapping[PciMappingTableAddress].ObjectId =
+     CREATE_CM_ARCH_COMMON_OBJECT_ID (EArchCommonObjPciAddressMapInfo);
+   PciInfo->Mapping[PciMappingTableAddress].Size =
