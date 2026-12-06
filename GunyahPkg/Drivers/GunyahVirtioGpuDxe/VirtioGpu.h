@@ -161,6 +161,7 @@ struct VGPU_GOP_STRUCT {
   // BackingStore is non-NULL.
   //
   VOID                                    *BackingStoreMap;
+  BOOLEAN                                 BackingStoreReserved;
 
   //
   // native display resolution
@@ -242,7 +243,8 @@ VirtioGpuAllocateZeroAndMapBackingStore (
   IN  UINTN                 NumberOfPages,
   OUT VOID                  **HostAddress,
   OUT EFI_PHYSICAL_ADDRESS  *DeviceAddress,
-  OUT VOID                  **Mapping
+  OUT VOID                  **Mapping,
+  OUT BOOLEAN               *Reserved
   );
 
 /**
@@ -272,7 +274,8 @@ VirtioGpuUnmapAndFreeBackingStore (
   IN VGPU_DEV  *VgpuDev,
   IN UINTN     NumberOfPages,
   IN VOID      *HostAddress,
-  IN VOID      *Mapping
+  IN VOID      *Mapping,
+  IN BOOLEAN   Reserved
   );
 
 /**

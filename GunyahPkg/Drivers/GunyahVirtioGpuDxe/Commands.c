@@ -9,6 +9,8 @@
 
 **/
 
+#include <Library/CacheMaintenanceLib.h>
+#include <Library/UefiBootServicesTableLib.h>
 #include <Library/VirtioLib.h>
 
 #include "VirtioGpu.h"
@@ -252,40 +254,73 @@ VirtioGpuAllocateZeroAndMapBackingStore (
   IN  UINTN                 NumberOfPages,
   OUT VOID                  **HostAddress,
   OUT EFI_PHYSICAL_ADDRESS  *DeviceAddress,
-  OUT VOID                  **Mapping
+  OUT VOID                  **Mapping,
+  OUT BOOLEAN               *Reserved
   )
 {
-  EFI_STATUS  Status;
-  VOID        *NewHostAddress;
+  EFI_STATUS            Status;
+  EFI_PHYSICAL_ADDRESS  PhysAddr;
+  VOID                  *NewHostAddress;
+  BOOLEAN               UseReserved;
 
-  Status = VgpuDev->VirtIo->AllocateSharedPages (
-                              VgpuDev->VirtIo,
-                              NumberOfPages,
-                              &NewHostAddress
-                              );
-  if (EFI_ERROR (Status)) {
-    return Status;
+  //
+  // Allocate as EfiReservedMemoryType so the backing store stays intact after
+  // ExitBootServices() and can be exposed as a linear GOP framebuffer for OS
+  // boot animation, WinRE, and early display drivers before virtio-gpu loads.
+  //
+  PhysAddr    = 0;
+  UseReserved = FALSE;
+  Status      = gBS->AllocatePages (
+                       AllocateAnyPages,
+                       EfiReservedMemoryType,
+                       NumberOfPages,
+                       &PhysAddr
+                       );
+  if (!EFI_ERROR (Status)) {
+    NewHostAddress = (VOID *)(UINTN)PhysAddr;
+    ZeroMem (NewHostAddress, EFI_PAGES_TO_SIZE (NumberOfPages));
+    Status = VirtioMapAllBytesInSharedBuffer (
+               VgpuDev->VirtIo,                      // VirtIo
+               VirtioOperationBusMasterCommonBuffer, // Operation
+               NewHostAddress,                       // HostAddress
+               EFI_PAGES_TO_SIZE (NumberOfPages),    // NumberOfBytes
+               DeviceAddress,                        // DeviceAddress
+               Mapping                               // Mapping
+               );
+    if (!EFI_ERROR (Status)) {
+      UseReserved = TRUE;
+    } else {
+      gBS->FreePages (PhysAddr, NumberOfPages);
+    }
   }
 
-  //
-  // Avoid exposing stale data to the device even temporarily: zero the area
-  // before mapping it.
-  //
-  ZeroMem (NewHostAddress, EFI_PAGES_TO_SIZE (NumberOfPages));
+  if (!UseReserved) {
+    Status = VgpuDev->VirtIo->AllocateSharedPages (
+                                VgpuDev->VirtIo,
+                                NumberOfPages,
+                                &NewHostAddress
+                                );
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
 
-  Status = VirtioMapAllBytesInSharedBuffer (
-             VgpuDev->VirtIo,                      // VirtIo
-             VirtioOperationBusMasterCommonBuffer, // Operation
-             NewHostAddress,                       // HostAddress
-             EFI_PAGES_TO_SIZE (NumberOfPages),    // NumberOfBytes
-             DeviceAddress,                        // DeviceAddress
-             Mapping                               // Mapping
-             );
-  if (EFI_ERROR (Status)) {
-    goto FreeSharedPages;
+    ZeroMem (NewHostAddress, EFI_PAGES_TO_SIZE (NumberOfPages));
+
+    Status = VirtioMapAllBytesInSharedBuffer (
+               VgpuDev->VirtIo,                      // VirtIo
+               VirtioOperationBusMasterCommonBuffer, // Operation
+               NewHostAddress,                       // HostAddress
+               EFI_PAGES_TO_SIZE (NumberOfPages),    // NumberOfBytes
+               DeviceAddress,                        // DeviceAddress
+               Mapping                               // Mapping
+               );
+    if (EFI_ERROR (Status)) {
+      goto FreeSharedPages;
+    }
   }
 
   *HostAddress = NewHostAddress;
+  *Reserved    = UseReserved;
   return EFI_SUCCESS;
 
 FreeSharedPages:
@@ -324,18 +359,23 @@ VirtioGpuUnmapAndFreeBackingStore (
   IN VGPU_DEV  *VgpuDev,
   IN UINTN     NumberOfPages,
   IN VOID      *HostAddress,
-  IN VOID      *Mapping
+  IN VOID      *Mapping,
+  IN BOOLEAN   Reserved
   )
 {
   VgpuDev->VirtIo->UnmapSharedBuffer (
                      VgpuDev->VirtIo,
                      Mapping
                      );
-  VgpuDev->VirtIo->FreeSharedPages (
-                     VgpuDev->VirtIo,
-                     NumberOfPages,
-                     HostAddress
-                     );
+  if (Reserved) {
+    gBS->FreePages ((EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress, NumberOfPages);
+  } else {
+    VgpuDev->VirtIo->FreeSharedPages (
+                       VgpuDev->VirtIo,
+                       NumberOfPages,
+                       HostAddress
+                       );
+  }
 }
 
 /**
@@ -362,6 +402,16 @@ VirtioGpuExitBoot (
 
   DEBUG ((DEBUG_VERBOSE, "%a: Context=0x%p\n", __func__, Context));
   VgpuDev = Context;
+  if ((VgpuDev->Child != NULL) &&
+      (VgpuDev->Child->BackingStore != NULL) &&
+      (VgpuDev->Child->NumberOfPages > 0))
+  {
+    WriteBackInvalidateDataCacheRange (
+      VgpuDev->Child->BackingStore,
+      EFI_PAGES_TO_SIZE (VgpuDev->Child->NumberOfPages)
+      );
+  }
+
   VgpuDev->VirtIo->SetDeviceStatus (VgpuDev->VirtIo, 0);
 }
 

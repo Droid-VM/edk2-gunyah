@@ -115,14 +115,20 @@ ReleaseGopResources (
   // Unmap and release backing pages.
   //
   VirtioGpuUnmapAndFreeBackingStore (
-    VgpuGop->ParentBus,      // VgpuDev
-    VgpuGop->NumberOfPages,  // NumberOfPages
-    VgpuGop->BackingStore,   // HostAddress
-    VgpuGop->BackingStoreMap // Mapping
+    VgpuGop->ParentBus,            // VgpuDev
+    VgpuGop->NumberOfPages,        // NumberOfPages
+    VgpuGop->BackingStore,         // HostAddress
+    VgpuGop->BackingStoreMap,      // Mapping
+    VgpuGop->BackingStoreReserved  // Reserved
     );
-  VgpuGop->BackingStore    = NULL;
-  VgpuGop->NumberOfPages   = 0;
-  VgpuGop->BackingStoreMap = NULL;
+  VgpuGop->BackingStore         = NULL;
+  VgpuGop->NumberOfPages        = 0;
+  VgpuGop->BackingStoreMap      = NULL;
+  VgpuGop->BackingStoreReserved = FALSE;
+  if (DisableHead) {
+    VgpuGop->GopMode.FrameBufferBase = 0;
+    VgpuGop->GopMode.FrameBufferSize = 0;
+  }
 
   //
   // Destroy the currently used 2D host resource.
@@ -259,7 +265,7 @@ GopInitialize (
   VgpuGop->GopMode.Info       = &VgpuGop->GopModeInfo;
   VgpuGop->GopMode.SizeOfInfo = sizeof VgpuGop->GopModeInfo;
 
-  VgpuGop->GopModeInfo.PixelFormat = PixelBltOnly;
+  VgpuGop->GopModeInfo.PixelFormat = PixelBlueGreenRedReserved8BitPerColor;
 
   //
   // query host for display resolution
@@ -334,7 +340,7 @@ GopQueryMode (
     GopModeInfo->VerticalResolution   = VgpuGop->NativeYRes;
   }
 
-  GopModeInfo->PixelFormat       = PixelBltOnly;
+  GopModeInfo->PixelFormat       = PixelBlueGreenRedReserved8BitPerColor;
   GopModeInfo->PixelsPerScanLine = GopModeInfo->HorizontalResolution;
 
   *SizeOfInfo = sizeof *GopModeInfo;
@@ -357,6 +363,7 @@ GopSetMode (
   VOID                                  *NewBackingStore;
   EFI_PHYSICAL_ADDRESS                  NewBackingStoreDeviceAddress;
   VOID                                  *NewBackingStoreMap;
+  BOOLEAN                               NewBackingStoreReserved;
   UINTN                                 SizeOfInfo;
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  *GopModeInfo;
 
@@ -421,7 +428,8 @@ GopSetMode (
                        NewNumberOfPages,              // NumberOfPages
                        &NewBackingStore,              // HostAddress
                        &NewBackingStoreDeviceAddress, // DeviceAddress
-                       &NewBackingStoreMap            // Mapping
+                       &NewBackingStoreMap,           // Mapping
+                       &NewBackingStoreReserved       // Reserved
                        );
   if (EFI_ERROR (Status)) {
     goto DestroyHostResource;
@@ -508,16 +516,26 @@ GopSetMode (
   ASSERT (VgpuGop->ResourceId == 0);
   ASSERT (VgpuGop->BackingStore == NULL);
 
-  VgpuGop->ResourceId      = NewResourceId;
-  VgpuGop->BackingStore    = NewBackingStore;
-  VgpuGop->NumberOfPages   = NewNumberOfPages;
-  VgpuGop->BackingStoreMap = NewBackingStoreMap;
+  VgpuGop->ResourceId           = NewResourceId;
+  VgpuGop->BackingStore         = NewBackingStore;
+  VgpuGop->NumberOfPages        = NewNumberOfPages;
+  VgpuGop->BackingStoreMap      = NewBackingStoreMap;
+  VgpuGop->BackingStoreReserved = NewBackingStoreReserved;
 
   //
   // Populate Mode and ModeInfo (mutable fields only).
   //
   VgpuGop->GopMode.Mode = ModeNumber;
   CopyMem (&VgpuGop->GopModeInfo, GopModeInfo, sizeof VgpuGop->GopModeInfo);
+  if (NewBackingStoreReserved) {
+    VgpuGop->GopModeInfo.PixelFormat = PixelBlueGreenRedReserved8BitPerColor;
+    VgpuGop->GopMode.FrameBufferBase = (EFI_PHYSICAL_ADDRESS)(UINTN)NewBackingStore;
+    VgpuGop->GopMode.FrameBufferSize = EFI_PAGES_TO_SIZE (NewNumberOfPages);
+  } else {
+    VgpuGop->GopModeInfo.PixelFormat = PixelBltOnly;
+    VgpuGop->GopMode.FrameBufferBase = 0;
+    VgpuGop->GopMode.FrameBufferSize = 0;
+  }
   FreePool (GopModeInfo);
   return EFI_SUCCESS;
 
@@ -530,10 +548,11 @@ DetachBackingStore:
 
 UnmapAndFreeBackingStore:
   VirtioGpuUnmapAndFreeBackingStore (
-    VgpuGop->ParentBus, // VgpuDev
-    NewNumberOfPages,   // NumberOfPages
-    NewBackingStore,    // HostAddress
-    NewBackingStoreMap  // Mapping
+    VgpuGop->ParentBus,      // VgpuDev
+    NewNumberOfPages,        // NumberOfPages
+    NewBackingStore,         // HostAddress
+    NewBackingStoreMap,      // Mapping
+    NewBackingStoreReserved  // Reserved
     );
 
 DestroyHostResource:
