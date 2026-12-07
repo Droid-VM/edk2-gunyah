@@ -15,6 +15,7 @@
  **/
 
 #include <Base.h>
+#include <Guid/FdtHob.h>
 #include <Guid/SmBios.h>
 #include <IndustryStandard/SmBios.h>
 #include <Library/ArmLib.h>
@@ -23,6 +24,8 @@
 #include <Library/PcdLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/FdtLib.h>
+#include <Library/HobLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -225,8 +228,8 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
         1  // ProcessorVoltageIndicateLegacy      :1;
     },
     0,                     // ExternalClock;
-    3300,                  // MaxSpeed;
-    3300,                  // CurrentSpeed;
+    3000,                  // MaxSpeed; (auto-detected from FDT OPP / PMU at runtime)
+    3000,                  // CurrentSpeed; (auto-detected at runtime)
     0x41,                  // Status;
     ProcessorUpgradeNone,  // ProcessorUpgrade;
     0xFFFF,                // L1CacheHandle; (populated at runtime from Type 7)
@@ -255,14 +258,15 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
     0,                    // ThreadCount2;
 };
 
-// ProcessorVersion is what Windows Task Manager shows as the CPU name. Default stays
-// "Gunyah vCPU"; the VMM can override it at runtime through the FDT /chosen property
-// "droidvm,smbios-processor-version" (crosvm --smbios processor-version=...).
-CHAR8 mProcessorVersion[128] = "Qualcomm Snapdragon 8 Gen 3";
+// ProcessorVersion is what Windows Task Manager shows as the CPU name.
+// Auto-detected from FDT /chosen "droidvm,smbios-processor-version" or MIDR_EL1.
+CHAR8 mProcessorVersion[128]    = "Qualcomm Snapdragon Processor";
+CHAR8 mProcessorPartNumber[64]  = "Snapdragon";
+CHAR8 mProcessorSerial[24]      = "0000000000000000";
 
 CHAR8 *mProcessorInfoType4Strings[] = {
     "FP-BGA", "Qualcomm Technologies Inc", mProcessorVersion,
-    "SM8650-AB", "00000000410FD810", "None", NULL
+    mProcessorPartNumber, mProcessorSerial, "None", NULL
 };
 
 /***********************************************************************
@@ -648,15 +652,174 @@ EstimateCpuFrequencyMHz (
 }
 
 STATIC
+UINT32
+GetMaxCpuFreqMHzFromFdt (
+  IN FDT_CLIENT_PROTOCOL  *FdtClient
+  )
+{
+  VOID          *Hob;
+  VOID          *Fdt;
+  EFI_STATUS    Status;
+  INT32         Node;
+  INT32         Sub;
+  CONST VOID    *Prop;
+  INT32         Len;
+  UINT64        MaxHz;
+  UINT32        MaxMHz;
+
+  Hob = GetFirstGuidHob (&gFdtHobGuid);
+  if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (UINT64))) {
+    return 0;
+  }
+
+  Fdt = (VOID *)(UINTN)(*(UINT64 *)GET_GUID_HOB_DATA (Hob));
+  if ((Fdt == NULL) || (FdtCheckHeader (Fdt) != 0)) {
+    return 0;
+  }
+
+  MaxHz = 0;
+
+  // 1. Scan /cpus/cpu@* for clock-frequency
+  Node = FdtPathOffset (Fdt, "/cpus");
+  if (Node >= 0) {
+    for (Sub = FdtFirstSubnode (Fdt, Node); Sub >= 0; Sub = FdtNextSubnode (Fdt, Sub)) {
+      Prop = FdtGetProp (Fdt, Sub, "clock-frequency", &Len);
+      if (Prop != NULL) {
+        UINT64 Hz = 0;
+        if (Len == 4) {
+          Hz = (UINT64)Fdt32ToCpu (*(CONST UINT32 *)Prop);
+        } else if (Len == 8) {
+          Hz = Fdt64ToCpu (*(CONST UINT64 *)Prop);
+        }
+        if (Hz > MaxHz) {
+          MaxHz = Hz;
+        }
+      }
+    }
+  }
+
+  // 2. Scan all operating-points-v2 tables for opp-hz (64-bit big-endian)
+  Status = FdtClient->FindCompatibleNode (FdtClient, "operating-points-v2", &Node);
+  while (!EFI_ERROR (Status)) {
+    for (Sub = FdtFirstSubnode (Fdt, Node); Sub >= 0; Sub = FdtNextSubnode (Fdt, Sub)) {
+      Prop = FdtGetProp (Fdt, Sub, "opp-hz", &Len);
+      if ((Prop != NULL) && (Len >= 8)) {
+        UINT64 Hz = Fdt64ToCpu (*(CONST UINT64 *)Prop);
+        if (Hz > MaxHz) {
+          MaxHz = Hz;
+        }
+      }
+    }
+    Status = FdtClient->FindNextCompatibleNode (FdtClient, "operating-points-v2", Node, &Node);
+  }
+
+  if (MaxHz == 0) {
+    return 0;
+  }
+
+  MaxMHz = (UINT32)DivU64x32 (MaxHz, 1000000);
+  if ((MaxMHz < 100) || (MaxMHz > 10000)) {
+    return 0;
+  }
+  return MaxMHz;
+}
+
+STATIC
+VOID
+DetectProcessorIdentity (
+  IN BOOLEAN  VersionOverridden,
+  IN UINT64   Midr,
+  IN UINT32   MaxFreqMHz
+  )
+{
+  UINT32  Implementer = (UINT32)((Midr >> 24) & 0xFF);
+  UINT32  PartNum     = (UINT32)((Midr >> 4) & 0xFFF);
+
+  AsciiSPrint (mProcessorSerial, sizeof (mProcessorSerial), "%016llX", Midr);
+
+  if (!VersionOverridden) {
+    if (Implementer == 0x51) {
+      // Qualcomm Oryon custom cores
+      if ((PartNum == 0x002) || (MaxFreqMHz >= 4450)) {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Elite Gen 5");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8850");
+      } else if (PartNum == 0x001) {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Elite");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8750");
+      } else {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Oryon");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "QCOM-ORYON");
+      }
+    } else if (Implementer == 0x41) {
+      // ARM Cortex cores (Kryo-branded on Snapdragon)
+      if ((PartNum == 0xD82) || (PartNum == 0xD81) || (PartNum == 0xD80)) {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Gen 3");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8650");
+      } else if ((PartNum == 0xD4E) || (PartNum == 0xD4D) || (PartNum == 0xD47) || (PartNum == 0xD46)) {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Gen 2");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8550");
+      } else if ((PartNum == 0xD85) || (PartNum == 0xD87)) {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Processor");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv9.2");
+      } else {
+        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Processor");
+        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
+      }
+    } else {
+      AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "ARM64 Processor");
+      AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
+    }
+    return;
+  }
+
+  // Version was provided by VMM via FDT /chosen: derive matching PartNumber dynamically
+  if ((AsciiStrStr (mProcessorVersion, "8850") != NULL) ||
+      (AsciiStrStr (mProcessorVersion, "Elite Gen 5") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8850");
+  } else if ((AsciiStrStr (mProcessorVersion, "8845") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8 Gen 5") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8845");
+  } else if ((AsciiStrStr (mProcessorVersion, "8750") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8 Elite") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8750");
+  } else if ((AsciiStrStr (mProcessorVersion, "8735") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8s Gen 4") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8735");
+  } else if ((AsciiStrStr (mProcessorVersion, "8650") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8 Gen 3") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8650");
+  } else if ((AsciiStrStr (mProcessorVersion, "8635") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8s Gen 3") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8635");
+  } else if ((AsciiStrStr (mProcessorVersion, "8550") != NULL) ||
+             (AsciiStrStr (mProcessorVersion, "8 Gen 2") != NULL)) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8550");
+  } else if (Implementer == 0x51) {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "QCOM-ORYON");
+  } else {
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
+  }
+}
+
+STATIC
 VOID
 LogCpuInfo(
-  IN FDT_CLIENT_PROTOCOL *FdtClient
+  IN FDT_CLIENT_PROTOCOL *FdtClient,
+  IN BOOLEAN             VersionOverridden
   )
 {
   EFI_STATUS Status;
   INT32 Node;
   UINT32 Count = 0;
-  UINT32 FreqMHz;
+  UINT32 PmuMHz;
+  UINT32 FdtMaxMHz;
+  UINT32 MaxMHz;
+  UINT32 CurMHz;
+  UINT64 Midr = 0;
+  UINT32 Implementer;
+
+  asm volatile ("mrs %0, midr_el1" : "=r" (Midr));
+  Implementer = (UINT32)((Midr >> 24) & 0xFF);
 
   Status = FdtClient->FindCompatibleNode (
     FdtClient, "arm,armv8", &Node
@@ -675,11 +838,33 @@ LogCpuInfo(
     mProcessorInfoType4.ThreadCount = Count;
   }
 
-  FreqMHz = EstimateCpuFrequencyMHz ();
-  if (FreqMHz != 0) {
-    DEBUG ((DEBUG_INFO, "%a: Estimated CPU frequency: %u MHz\n", __func__, FreqMHz));
-    mProcessorInfoType4.CurrentSpeed = (UINT16)FreqMHz;
-    mProcessorInfoType4.MaxSpeed     = (UINT16)FreqMHz;
+  FdtMaxMHz = GetMaxCpuFreqMHzFromFdt (FdtClient);
+  PmuMHz    = EstimateCpuFrequencyMHz ();
+  MaxMHz    = (FdtMaxMHz != 0) ? FdtMaxMHz : ((PmuMHz != 0) ? PmuMHz : 3000);
+  CurMHz    = (PmuMHz != 0) ? PmuMHz : MaxMHz;
+  if (CurMHz > MaxMHz) {
+    MaxMHz = CurMHz;
+  }
+
+  DEBUG ((DEBUG_INFO, "%a: CPU freq FDT max=%u MHz, PMU=%u MHz -> Max=%u Cur=%u\n",
+          __func__, FdtMaxMHz, PmuMHz, MaxMHz, CurMHz));
+  mProcessorInfoType4.MaxSpeed     = (UINT16)MaxMHz;
+  mProcessorInfoType4.CurrentSpeed = (UINT16)CurMHz;
+
+  DetectProcessorIdentity (VersionOverridden, Midr, MaxMHz);
+
+  // Dynamically size TYPE7 L1/L2 caches from detected vCPU count & core microarchitecture
+  if (Count != 0) {
+    UINT32 L1Kb = Count * ((Implementer == 0x51) ? 160 : 128);
+    UINT32 L2Kb = (Implementer == 0x51) ? 24576 : (Count * 1024);
+    mCacheL1Type7.MaximumCacheSize.Size  = (UINT16)L1Kb;
+    mCacheL1Type7.InstalledSize.Size     = (UINT16)L1Kb;
+    mCacheL1Type7.MaximumCacheSize2.Size = L1Kb;
+    mCacheL1Type7.InstalledSize2.Size    = L1Kb;
+    mCacheL2Type7.MaximumCacheSize.Size  = (UINT16)L2Kb;
+    mCacheL2Type7.InstalledSize.Size     = (UINT16)L2Kb;
+    mCacheL2Type7.MaximumCacheSize2.Size = L2Kb;
+    mCacheL2Type7.InstalledSize2.Size    = L2Kb;
   }
 
   // TYPE7 Cache Information (L1/L2/L3) linked to TYPE4 Processor
@@ -695,10 +880,7 @@ LogCpuInfo(
     mProcessorInfoType4.L3CacheHandle = (UINT16)L3Handle;
   }
 
-  {
-    UINT64 Midr = 0x00000000410FD810ULL;
-    CopyMem (&mProcessorInfoType4.ProcessorId, &Midr, sizeof (mProcessorInfoType4.ProcessorId));
-  }
+  CopyMem (&mProcessorInfoType4.ProcessorId, &Midr, sizeof (mProcessorInfoType4.ProcessorId));
 
   // TYPE4 Processor Information
   LogSmbiosData(
@@ -781,7 +963,7 @@ LogMemoryInfo(
   NUL-terminated devicetree string; the buffer keeps its built-in default otherwise.
 **/
 STATIC
-VOID
+BOOLEAN
 OverrideFromChosenNode (
   IN FDT_CLIENT_PROTOCOL *FdtClient,
   IN CONST CHAR8         *PropertyName,
@@ -797,17 +979,17 @@ OverrideFromChosenNode (
 
   Status = FdtClient->GetOrInsertChosenNode (FdtClient, &Node);
   if (EFI_ERROR (Status)) {
-    return;
+    return FALSE;
   }
 
   Status = FdtClient->GetNodeProperty (FdtClient, Node, PropertyName, &Prop, &PropSize);
   if (EFI_ERROR (Status) || (PropSize == 0)) {
-    return;
+    return FALSE;
   }
 
   Len = AsciiStrnLenS ((CONST CHAR8 *)Prop, PropSize);
   if (Len == 0) {
-    return;
+    return FALSE;
   }
   if (Len >= BufferSize) {
     Len = BufferSize - 1;
@@ -816,6 +998,7 @@ OverrideFromChosenNode (
   CopyMem (Buffer, Prop, Len);
   Buffer[Len] = '\0';
   DEBUG ((DEBUG_INFO, "%a: %a = \"%a\"\n", __func__, PropertyName, Buffer));
+  return TRUE;
 }
 
 EFI_STATUS
@@ -828,6 +1011,7 @@ SmbiosPlatformDriverEntryPoint(
   EFI_STATUS Status;
   EFI_SMBIOS_HANDLE SmbiosHandle;
   FDT_CLIENT_PROTOCOL *FdtClient;
+  BOOLEAN VersionOverridden;
 
   Status = gBS->LocateProtocol (
                   &gFdtClientProtocolGuid,
@@ -839,7 +1023,7 @@ SmbiosPlatformDriverEntryPoint(
   // Keep processor-version override (real SoC name), but preserve authentic OEM
   // product/manufacturer identity (LENOVO / ThinkPad T14s Gen 6) so the VMM cannot
   // overwrite SMBIOS with generic strings.
-  OverrideFromChosenNode (
+  VersionOverridden = OverrideFromChosenNode (
       FdtClient, "droidvm,smbios-processor-version",
       mProcessorVersion, sizeof (mProcessorVersion));
 
@@ -874,7 +1058,7 @@ SmbiosPlatformDriverEntryPoint(
   mMemArrMapInfoType19.MemoryArrayHandle = SmbiosHandle;
   mMemDevInfoType17.MemoryArrayHandle    = SmbiosHandle;
 
-  LogCpuInfo(FdtClient);
+  LogCpuInfo(FdtClient, VersionOverridden);
   LogMemoryInfo(FdtClient);
 
   // TYPE32 Boot Information

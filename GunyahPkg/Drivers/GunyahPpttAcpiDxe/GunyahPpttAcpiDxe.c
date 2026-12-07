@@ -390,69 +390,84 @@ InstallPpttTable (
   }
 
   // 5. Per-CPU Private Caches (L2 -> L1D, L1I) + Leaf Processor Node
-  for (Index = 0; Index < CpuCount; Index++) {
-    UINT32  L2Off;
-    UINT32  L1DOff;
-    UINT32  L1IOff;
-    UINT32  L2Size;
+  {
+    UINT64  Midr = 0;
+    BOOLEAN IsOryon;
 
-    // SM8650 per-tier private L2: A520=512KiB, A720=1MiB, X4=2MiB
-    if (Cpus[Index].Tier == 0) {
-      L2Size = 512 * 1024;
-    } else if (Cpus[Index].Tier == 2) {
-      L2Size = 2 * 1024 * 1024;
-    } else {
-      L2Size = 1024 * 1024;
+    asm volatile ("mrs %0, midr_el1" : "=r" (Midr));
+    IsOryon = (((Midr >> 24) & 0xFF) == 0x51);
+
+    for (Index = 0; Index < CpuCount; Index++) {
+      UINT32  L2Off;
+      UINT32  L1DOff;
+      UINT32  L1IOff;
+      UINT32  L2Size;
+      UINT32  L1ISize;
+
+      // Dynamic per-tier L2/L1I sizing for ARM Kryo (8 Gen 2/3/8s) and Qualcomm Oryon (8 Elite/Gen 5)
+      if (IsOryon) {
+        L1ISize = 96 * 1024;
+        L2Size  = 2 * 1024 * 1024;
+      } else {
+        L1ISize = 64 * 1024;
+        if (Cpus[Index].Tier == 0) {
+          L2Size = 512 * 1024;
+        } else if (Cpus[Index].Tier == 2) {
+          L2Size = 2 * 1024 * 1024;
+        } else {
+          L2Size = 1024 * 1024;
+        }
+      }
+
+      L2Off = Off;
+      FillCacheNode (
+        (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
+        0,
+        L2Size,
+        8,
+        64,
+        EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_UNIFIED
+        );
+      Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
+
+      L1DOff = Off;
+      FillCacheNode (
+        (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
+        L2Off,
+        64 * 1024,
+        4,
+        64,
+        EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_DATA
+        );
+      Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
+
+      L1IOff = Off;
+      FillCacheNode (
+        (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
+        L2Off,
+        L1ISize,
+        4,
+        64,
+        EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_INSTRUCTION
+        );
+      Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
+
+      Proc                                = (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR *)(Buf + Off);
+      Proc->Type                          = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR;
+      Proc->Length                        = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR) + 2 * sizeof (UINT32);
+      Proc->Flags.PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL;
+      Proc->Flags.AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID;
+      Proc->Flags.ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD;
+      Proc->Flags.NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_LEAF;
+      Proc->Flags.IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL;
+      Proc->Parent                        = ClusterOff[Cpus[Index].ClusterIdx];
+      Proc->AcpiProcessorId               = Cpus[Index].ProcUid;
+      Proc->NumberOfPrivateResources      = 2;
+      PrivRes                             = (UINT32 *)(Proc + 1);
+      PrivRes[0]                          = L1DOff;
+      PrivRes[1]                          = L1IOff;
+      Off += Proc->Length;
     }
-
-    L2Off = Off;
-    FillCacheNode (
-      (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
-      0,
-      L2Size,
-      8,
-      64,
-      EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_UNIFIED
-      );
-    Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
-
-    L1DOff = Off;
-    FillCacheNode (
-      (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
-      L2Off,
-      64 * 1024,
-      4,
-      64,
-      EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_DATA
-      );
-    Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
-
-    L1IOff = Off;
-    FillCacheNode (
-      (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE *)(Buf + Off),
-      L2Off,
-      64 * 1024,
-      4,
-      64,
-      EFI_ACPI_6_3_CACHE_ATTRIBUTES_CACHE_TYPE_INSTRUCTION
-      );
-    Off += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_CACHE);
-
-    Proc                                = (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR *)(Buf + Off);
-    Proc->Type                          = EFI_ACPI_6_3_PPTT_TYPE_PROCESSOR;
-    Proc->Length                        = sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR) + 2 * sizeof (UINT32);
-    Proc->Flags.PhysicalPackage         = EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL;
-    Proc->Flags.AcpiProcessorIdValid    = EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID;
-    Proc->Flags.ProcessorIsAThread      = EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD;
-    Proc->Flags.NodeIsALeaf             = EFI_ACPI_6_3_PPTT_NODE_IS_LEAF;
-    Proc->Flags.IdenticalImplementation = EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL;
-    Proc->Parent                        = ClusterOff[Cpus[Index].ClusterIdx];
-    Proc->AcpiProcessorId               = Cpus[Index].ProcUid;
-    Proc->NumberOfPrivateResources      = 2;
-    PrivRes                             = (UINT32 *)(Proc + 1);
-    PrivRes[0]                          = L1DOff;
-    PrivRes[1]                          = L1IOff;
-    Off += Proc->Length;
   }
 
   ASSERT (Off == TableSize);
