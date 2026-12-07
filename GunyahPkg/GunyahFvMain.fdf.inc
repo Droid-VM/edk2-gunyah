@@ -153,7 +153,7 @@ READ_LOCK_STATUS   = TRUE
   INF GunyahPkg/Drivers/GunyahRestrictedDmaPoolAcpiDxe/GunyahRestrictedDmaPoolAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahPoolAcpiDxe/GunyahPoolAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahBatteryAcpiDxe/GunyahBatteryAcpiDxe.inf
-  INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
+  # INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   INF OvmfPkg/AcpiPlatformDxe/AcpiPlatformDxe.inf
 !endif
 
@@ -188,9 +188,8 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
 
   #
-  # TianoCore logo (splash screen)
-  #
-  INF MdeModulePkg/Logo/LogoDxe.inf
+  # Omit TianoCore logo (splash screen / BGRT)
+  # INF MdeModulePkg/Logo/LogoDxe.inf
 
   #
   # Ramdisk support

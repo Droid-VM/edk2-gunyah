@@ -348,7 +348,8 @@
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdCpuStackGuard|TRUE
 
-  # Retail OEM ACPI header defaults (Lenovo ThinkPad T14s Gen 6)
+  # Retail OEM ACPI & UEFI System Table defaults (Lenovo ThinkPad T14s Gen 6)
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"LENOVO"
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemId|"LENOVO"
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId|0x202032344E2D5054
   gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemRevision|0x00001320
