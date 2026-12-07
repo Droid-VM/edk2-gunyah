@@ -153,6 +153,7 @@ READ_LOCK_STATUS   = TRUE
   INF GunyahPkg/Drivers/GunyahRestrictedDmaPoolAcpiDxe/GunyahRestrictedDmaPoolAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahPoolAcpiDxe/GunyahPoolAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahBatteryAcpiDxe/GunyahBatteryAcpiDxe.inf
+  INF GunyahPkg/Drivers/GunyahPpttAcpiDxe/GunyahPpttAcpiDxe.inf
   # INF MdeModulePkg/Universal/Acpi/BootGraphicsResourceTableDxe/BootGraphicsResourceTableDxe.inf
   INF OvmfPkg/AcpiPlatformDxe/AcpiPlatformDxe.inf
 !endif
