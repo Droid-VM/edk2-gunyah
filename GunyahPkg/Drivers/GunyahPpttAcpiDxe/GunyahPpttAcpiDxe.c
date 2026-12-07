@@ -97,7 +97,7 @@ InstallPpttTable (
 {
   EFI_STATUS                Status;
   VOID                      *Hob;
-  CONST VOID                *Fdt;
+  VOID                      *Fdt;
   INT32                     CpusNode;
   INT32                     AddressCells;
   INT32                     SubNode;
@@ -130,7 +130,7 @@ InstallPpttTable (
     return EFI_NOT_FOUND;
   }
 
-  Fdt = (CONST VOID *)(UINTN)(*(CONST UINT64 *)GET_GUID_HOB_DATA (Hob));
+  Fdt = (VOID *)(UINTN)(*(CONST UINT64 *)GET_GUID_HOB_DATA (Hob));
   if ((Fdt == NULL) || (FdtCheckHeader (Fdt) != 0)) {
     DEBUG ((DEBUG_WARN, "GunyahPptt: invalid FDT header\n"));
     return EFI_NOT_FOUND;
@@ -499,3 +499,4 @@ GunyahPpttAcpiDxeEntryPoint (
 
   return EFI_SUCCESS;
 }
+
