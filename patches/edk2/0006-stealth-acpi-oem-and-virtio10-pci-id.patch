@@ -1,5 +1,5 @@
 diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
-index dd8d9eb..f07cd14 100644
+index dd8d9eb..e8ee5c2 100644
 --- a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
 +++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
 @@ -6,7 +6,7 @@
@@ -7,7 +7,7 @@ index dd8d9eb..f07cd14 100644
  **/
  
 -DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "ARMLTD", "ARM-KVMT", 1) {
-+DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "QCOM  ", "QCP8650 ", 1) {
++DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "LENOVO", "TP-N42  ", 0x00001320) {
    Scope (_SB) {
      //
      // Most ACPI tables for Kvmtool firmware are
@@ -25,7 +25,7 @@ index a6c9654..d120086 100644
    //
    // ITS group node
 diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
-index 8070da6..fbec898 100644
+index 8070da6..2fb6be6 100644
 --- a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
 +++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
 @@ -27,7 +27,7 @@ extern CHAR8  dsdt_aml_code[];
@@ -33,12 +33,12 @@ index 8070da6..fbec898 100644
  /// The OEM ID
  ///
 -#define CFG_MGR_OEM_ID  { 'A', 'R', 'M', 'L', 'T', 'D' }
-+#define CFG_MGR_OEM_ID  { 'Q', 'C', 'O', 'M', ' ', ' ' }
++#define CFG_MGR_OEM_ID  { 'L', 'E', 'N', 'O', 'V', 'O' }
  
  ///
  /// Memory address size limit. Assume the whole address space.
 diff --git a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
-index ef0ab9a..89bc86d 100644
+index ef0ab9a..f916780 100644
 --- a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
 +++ b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
 @@ -13,7 +13,7 @@
@@ -46,7 +46,7 @@ index ef0ab9a..89bc86d 100644
  **/
  
 -DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "ARMLTD", "SERIAL", 1) {
-+DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "QCOM  ", "QCUART  ", 1) {
++DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ", 0x00001320) {
    Scope (_SB) {
      // UART PL011
      Device (COM0) {                                       // {template}

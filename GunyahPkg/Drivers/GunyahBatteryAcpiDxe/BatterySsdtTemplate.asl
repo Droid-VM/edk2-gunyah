@@ -12,7 +12,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "QCOM  ", "QCBATT  ", 1)
+DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ", 0x00001320)
 {
   Scope (\_SB)
   {
@@ -119,10 +119,10 @@ DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "QCOM  ", "QCBATT  ", 1)
         0x000000FA, // 6: Design Capacity of Low (5%)
         0x00000001, // 7: Capacity Granularity 1 (mAh)
         0x00000001, // 8: Capacity Granularity 2 (mAh)
-        "QC-BAT-8650", // 9: Model Number
-        "261108492",   // 10: Serial Number
-        "Li-Ion",      // 11: Battery Type
-        "Qualcomm"     // 12: OEM Information
+        "L23M4P71",    // 9: Model Number
+        "14829",       // 10: Serial Number
+        "LiP",         // 11: Battery Type
+        "Celxpert"     // 12: OEM Information
       })
 
       Method (_BIF, 0, Serialized)

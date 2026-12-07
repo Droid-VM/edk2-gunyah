@@ -21,9 +21,9 @@
 #include <Protocol/FdtClient.h>
 
 #define GUNYAH_RESTRICTED_DMA_POOL_COMPAT  "restricted-dma-pool"
-#define SSDT_OEM_ID                        "QCOM  "
-#define SSDT_OEM_TABLE_ID                  "QCDMAP  "
-#define SSDT_OEM_REVISION                  1
+#define SSDT_OEM_ID                        "LENOVO"
+#define SSDT_OEM_TABLE_ID                  "TP-N42  "
+#define SSDT_OEM_REVISION                  0x00001320
 
 STATIC
 EFI_STATUS
@@ -124,7 +124,7 @@ InstallRestrictedDmaPoolSsdt (VOID)
     return Status;
   }
 
-  Status = AmlCodeGenNameString ("_HID", "QCOM8652", DeviceNode, NULL);
+  Status = AmlCodeGenNameString ("_HID", "QCOM0C52", DeviceNode, NULL);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "GunyahRestrictedDmaPool: AmlCodeGenNameString _HID failed %r\n", Status));
     AmlDeleteTree (RootNode);

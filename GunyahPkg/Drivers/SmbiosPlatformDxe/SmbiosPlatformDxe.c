@@ -41,7 +41,7 @@ SMBIOS_TABLE_TYPE0 mBIOSInfoType0 = {
     2,      // BiosVersion String
     0,      // BiosSegment
     3,      // BiosReleaseDate String
-    0x3F,   // BiosSize (in 64KB) = 4 MiB
+    0xFF,   // BiosSize (in 64KB) = 16 MiB SPI flash
     {
         // BiosCharacteristics
         0, //  Reserved                          :2;  ///< Bits 0-1.
@@ -82,31 +82,18 @@ SMBIOS_TABLE_TYPE0 mBIOSInfoType0 = {
     },
     {
         // BIOSCharacteristicsExtensionBytes[]
-        0x03, //  AcpiIsSupported                   :1;
-              //  UsbLegacyIsSupported              :1;
-              //  AgpIsSupported                    :1;
-              //  I2OBootIsSupported                :1;
-              //  Ls120BootIsSupported              :1;
-              //  AtapiZipDriveBootIsSupported      :1;
-              //  Boot1394IsSupported               :1;
-              //  SmartBatteryIsSupported           :1;
-              //  BIOSCharacteristicsExtensionBytes[1]
-        0x0C, //  BiosBootSpecIsSupported              :1;
-              //  FunctionKeyNetworkBootIsSupported    :1;
-              //  TargetContentDistributionEnabled     :1;
-              //  UefiSpecificationSupported           :1;
-              //  VirtualMachineSupported              :1;
-              //  ExtensionByte2Reserved               :3;
+        0x83, //  AcpiIsSupported | UsbLegacyIsSupported | SmartBatteryIsSupported
+        0x0F, //  BiosBootSpec | FunctionKeyNetworkBoot | TargetContentDistribution | UefiSpec (VM bit=0)
     },
-    2,    // SystemBiosMajorRelease
-    14,   // SystemBiosMinorRelease
-    0xFF, // EmbeddedControllerFirmwareMajorRelease
-    0xFF, // EmbeddedControllerFirmwareMinorRelease
+    1,    // SystemBiosMajorRelease
+    32,   // SystemBiosMinorRelease
+    1,    // EmbeddedControllerFirmwareMajorRelease
+    18,   // EmbeddedControllerFirmwareMinorRelease
 };
 
-CHAR8 mBiosVendor[128]  = "Qualcomm Technologies, Inc.";
-CHAR8 mBiosVersion[128] = "QC8650.2.14.0";
-CHAR8 mBiosDate[12]     = "11/18/2026";
+CHAR8 mBiosVendor[128]  = "LENOVO";
+CHAR8 mBiosVersion[128] = "N42ET46W (1.32 )";
+CHAR8 mBiosDate[12]     = "09/18/2026";
 
 CHAR8 *mBIOSInfoType0Strings[] = {
     mBiosVendor,  // Vendor
@@ -129,12 +116,13 @@ SMBIOS_TABLE_TYPE1 mSysInfoType1 = {
     6, // Family String
 };
 
-CHAR8 mSysInfoManufName[128]                 = "Qualcomm Technologies, Inc.";
-CHAR8 mSysInfoProductName[128]               = "QCP8650";
-CHAR8 mSysInfoVersionName[128]               = "1.0";
-CHAR8 mSysInfoSerial[sizeof(UINT64) * 2 + 1] = "QC86502611A0492F";
-CHAR8 mSysInfoSKU[32]                        = "QCP8650-12G-ARM64";
-CHAR8 mBoardProductName[128]                 = "QCP8650-MB";
+CHAR8 mSysInfoManufName[128]                 = "LENOVO";
+CHAR8 mSysInfoProductName[128]               = "21N1CTO1WW";
+CHAR8 mSysInfoVersionName[128]               = "ThinkPad T14s Gen 6";
+CHAR8 mSysInfoSerial[sizeof(UINT64) * 2 + 1] = "PF4K92M8";
+CHAR8 mSysInfoSKU[64]                        = "LENOVO_MT_21N1_BU_Think_FM_ThinkPad T14s Gen 6";
+CHAR8 mBoardProductName[128]                 = "21N1CTO1WW";
+CHAR8 mBoardVersionName[64]                  = "SDK0T76463 WIN";
 
 CHAR8 *mSysInfoType1Strings[] = {
     mSysInfoManufName,
@@ -142,7 +130,7 @@ CHAR8 *mSysInfoType1Strings[] = {
     mSysInfoVersionName,
     mSysInfoSerial,
     mSysInfoSKU,
-    "Snapdragon Compute",
+    "ThinkPad T14s Gen 6",
     NULL
 };
 
@@ -172,15 +160,15 @@ SMBIOS_TABLE_TYPE2 mBoardInfoType2 = {
     {0}                       // ContainedObjectHandles[1];
 };
 
-CHAR8 mChassisAssetTag[128] = "QC-AST-865001";
+CHAR8 mChassisAssetTag[128] = "No Asset Information";
 
 CHAR8 *mBoardInfoType2Strings[] = {
     mSysInfoManufName,
     mBoardProductName,
-    mSysInfoVersionName,
+    mBoardVersionName,
     mSysInfoSerial,
     mChassisAssetTag,
-    "Chassis Mainboard",
+    "Mainboard",
     NULL
 };
 
@@ -240,11 +228,10 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
     3300,                  // MaxSpeed;
     3300,                  // CurrentSpeed;
     0x41,                  // Status;
-    ProcessorUpgradeOther, // ProcessorUpgrade;         ///< The enumeration
-                           // value from PROCESSOR_UPGRADE.
-    0xFFFF,                // L1CacheHandle;
-    0xFFFF,                // L2CacheHandle;
-    0xFFFF,                // L3CacheHandle;
+    ProcessorUpgradeNone,  // ProcessorUpgrade;
+    0xFFFF,                // L1CacheHandle; (populated at runtime from Type 7)
+    0xFFFF,                // L2CacheHandle; (populated at runtime from Type 7)
+    0xFFFF,                // L3CacheHandle; (populated at runtime from Type 7)
     5,                     // SerialNumber;
     6,                     // AssetTag;
     4,                     // PartNumber;
@@ -274,9 +261,63 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
 CHAR8 mProcessorVersion[128] = "Qualcomm Snapdragon 8 Gen 3";
 
 CHAR8 *mProcessorInfoType4Strings[] = {
-    "BGA-1520", "Qualcomm Technologies, Inc.", mProcessorVersion,
-    "SM8650-AB", "QC8650CPU01", "QC-CPU-8650", NULL
+    "FP-BGA", "Qualcomm Technologies Inc", mProcessorVersion,
+    "SM8650-AB", "00000000410FD810", "None", NULL
 };
+
+/***********************************************************************
+        SMBIOS data definition  TYPE 7  Cache Information (L1, L2, L3)
+************************************************************************/
+SMBIOS_TABLE_TYPE7 mCacheL1Type7 = {
+    {EFI_SMBIOS_TYPE_CACHE_INFORMATION, sizeof(SMBIOS_TABLE_TYPE7), 0},
+    1,                                  // SocketDesignation
+    0x0180,                             // Write-Back, Enabled, Internal, L1
+    { 384, 0 },                         // MaximumCacheSize = 384 KB
+    { 384, 0 },                         // InstalledSize = 384 KB
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    0,                                  // CacheSpeed
+    0x05,                               // Single-bit ECC
+    CacheTypeUnified,                   // SystemCacheType
+    CacheAssociativity4Way,             // Associativity
+    { 384, 0 },                         // MaximumCacheSize2
+    { 384, 0 }                          // InstalledSize2
+};
+CHAR8 *mCacheL1Strings[] = { "L1 Cache", NULL };
+
+SMBIOS_TABLE_TYPE7 mCacheL2Type7 = {
+    {EFI_SMBIOS_TYPE_CACHE_INFORMATION, sizeof(SMBIOS_TABLE_TYPE7), 0},
+    1,                                  // SocketDesignation
+    0x0181,                             // Write-Back, Enabled, Internal, L2
+    { 6144, 0 },                        // MaximumCacheSize = 6 MB
+    { 6144, 0 },                        // InstalledSize = 6 MB
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    0,                                  // CacheSpeed
+    0x05,                               // Single-bit ECC
+    CacheTypeUnified,                   // SystemCacheType
+    CacheAssociativity8Way,             // Associativity
+    { 6144, 0 },                        // MaximumCacheSize2
+    { 6144, 0 }                         // InstalledSize2
+};
+CHAR8 *mCacheL2Strings[] = { "L2 Cache", NULL };
+
+SMBIOS_TABLE_TYPE7 mCacheL3Type7 = {
+    {EFI_SMBIOS_TYPE_CACHE_INFORMATION, sizeof(SMBIOS_TABLE_TYPE7), 0},
+    1,                                  // SocketDesignation
+    0x0182,                             // Write-Back, Enabled, Internal, L3
+    { 12288, 0 },                       // MaximumCacheSize = 12 MB
+    { 12288, 0 },                       // InstalledSize = 12 MB
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
+    0,                                  // CacheSpeed
+    0x05,                               // Single-bit ECC
+    CacheTypeUnified,                   // SystemCacheType
+    CacheAssociativity16Way,            // Associativity
+    { 12288, 0 },                       // MaximumCacheSize2
+    { 12288, 0 }                        // InstalledSize2
+};
+CHAR8 *mCacheL3Strings[] = { "L3 Cache", NULL };
 
 /***********************************************************************
         SMBIOS data definition  TYPE 11  OEM Strings
@@ -287,7 +328,7 @@ SMBIOS_TABLE_TYPE11 mOemStringsType11 = {
     1 // StringCount
 };
 CHAR8 *mOemStringsType11Strings[] = {
-    "Qualcomm Snapdragon Platform Firmware", NULL
+    "LENOVO_BIOS_N42ET46W", NULL
 };
 
 /***********************************************************************
@@ -350,14 +391,14 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
         1, // Unbuffered      :1;
         0, // Reserved1       :1;
     },
-    4800,                 // Speed;
+    6400,                 // Speed (LPDDR5X-6400)
     3,                    // Manufacturer String
     4,                    // SerialNumber String
     5,                    // AssetTag String
     6,                    // PartNumber String
     2,                    // Attributes; (dual rank)
     0,                    // ExtendedSize; (since Size < 32GB-1)
-    4800,                 // ConfiguredMemoryClockSpeed;
+    6400,                 // ConfiguredMemoryClockSpeed;
     500,                  // MinimumVoltage;
     1050,                 // MaximumVoltage;
     500,                  // ConfiguredVoltage;
@@ -388,7 +429,7 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
     0                      // ExtendedConfiguredMemorySpeed
 };
 CHAR8 *mMemDevInfoType17Strings[] = {
-    "LPDDR5X-CH0", "CHANNEL A", "Samsung", "S8G326110042", "9876543210", "K3KL9L90CM-MGCT", NULL
+    "Controller0-ChannelA", "BANK 0", "Samsung", "00000000", "None", "K3KL9L90CM-MGCT", NULL
 };
 
 /***********************************************************************
@@ -631,6 +672,7 @@ LogCpuInfo(
     DEBUG((DEBUG_INFO, "%a: Found %u CPU nodes\n", __func__, Count));
     mProcessorInfoType4.CoreCount = Count;
     mProcessorInfoType4.EnabledCoreCount = Count;
+    mProcessorInfoType4.ThreadCount = Count;
   }
 
   FreqMHz = EstimateCpuFrequencyMHz ();
@@ -638,6 +680,19 @@ LogCpuInfo(
     DEBUG ((DEBUG_INFO, "%a: Estimated CPU frequency: %u MHz\n", __func__, FreqMHz));
     mProcessorInfoType4.CurrentSpeed = (UINT16)FreqMHz;
     mProcessorInfoType4.MaxSpeed     = (UINT16)FreqMHz;
+  }
+
+  // TYPE7 Cache Information (L1/L2/L3) linked to TYPE4 Processor
+  {
+    EFI_SMBIOS_HANDLE L1Handle = 0xFFFF;
+    EFI_SMBIOS_HANDLE L2Handle = 0xFFFF;
+    EFI_SMBIOS_HANDLE L3Handle = 0xFFFF;
+    LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL1Type7, mCacheL1Strings, &L1Handle);
+    LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL2Type7, mCacheL2Strings, &L2Handle);
+    LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL3Type7, mCacheL3Strings, &L3Handle);
+    mProcessorInfoType4.L1CacheHandle = (UINT16)L1Handle;
+    mProcessorInfoType4.L2CacheHandle = (UINT16)L2Handle;
+    mProcessorInfoType4.L3CacheHandle = (UINT16)L3Handle;
   }
 
   {
@@ -781,32 +836,12 @@ SmbiosPlatformDriverEntryPoint(
                   );
   ASSERT_EFI_ERROR (Status);
 
-  // Runtime SMBIOS identity overrides passed by the VMM via FDT /chosen (see crosvm --smbios).
-  // Keep processor-version override (usually real SoC name), but ignore VMM-injected
-  // product/manufacturer strings that contain VM brand names.
+  // Keep processor-version override (real SoC name), but preserve authentic OEM
+  // product/manufacturer identity (LENOVO / ThinkPad T14s Gen 6) so the VMM cannot
+  // overwrite SMBIOS with generic strings.
   OverrideFromChosenNode (
       FdtClient, "droidvm,smbios-processor-version",
       mProcessorVersion, sizeof (mProcessorVersion));
-  {
-    CHAR8 TmpBuf[128];
-    TmpBuf[0] = '\0';
-    OverrideFromChosenNode (FdtClient, "droidvm,smbios-product-name", TmpBuf, sizeof (TmpBuf));
-    if (TmpBuf[0] != '\0' &&
-        AsciiStrStr (TmpBuf, "Gunyah") == NULL &&
-        AsciiStrStr (TmpBuf, "Virtual") == NULL &&
-        AsciiStrStr (TmpBuf, "DroidVM") == NULL &&
-        AsciiStrStr (TmpBuf, "crosvm") == NULL) {
-      AsciiStrCpyS (mSysInfoProductName, sizeof (mSysInfoProductName), TmpBuf);
-    }
-    TmpBuf[0] = '\0';
-    OverrideFromChosenNode (FdtClient, "droidvm,smbios-manufacturer", TmpBuf, sizeof (TmpBuf));
-    if (TmpBuf[0] != '\0' &&
-        AsciiStrStr (TmpBuf, "Gunyah") == NULL &&
-        AsciiStrStr (TmpBuf, "Virtual") == NULL &&
-        AsciiStrStr (TmpBuf, "DroidVM") == NULL) {
-      AsciiStrCpyS (mSysInfoManufName, sizeof (mSysInfoManufName), TmpBuf);
-    }
-  }
 
   // TYPE0 BIOS Information
   LogSmbiosData(
