@@ -21,8 +21,8 @@
 #include <Protocol/FdtClient.h>
 
 #define GUNYAH_RESTRICTED_DMA_POOL_COMPAT  "restricted-dma-pool"
-#define SSDT_OEM_ID                        "ARMLTD"
-#define SSDT_OEM_TABLE_ID                  "DMAPOOL"
+#define SSDT_OEM_ID                        "QCOM  "
+#define SSDT_OEM_TABLE_ID                  "QCDMAP  "
 #define SSDT_OEM_REVISION                  1
 
 STATIC
@@ -117,14 +117,14 @@ InstallRestrictedDmaPoolSsdt (VOID)
     return Status;
   }
 
-  Status = AmlCodeGenDevice ("RDMA", ScopeNode, &DeviceNode);
+  Status = AmlCodeGenDevice ("QDMA", ScopeNode, &DeviceNode);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "GunyahRestrictedDmaPool: AmlCodeGenDevice RDMA failed %r\n", Status));
+    DEBUG ((DEBUG_ERROR, "GunyahRestrictedDmaPool: AmlCodeGenDevice QDMA failed %r\n", Status));
     AmlDeleteTree (RootNode);
     return Status;
   }
 
-  Status = AmlCodeGenNameString ("_HID", "RDMA0000", DeviceNode, NULL);
+  Status = AmlCodeGenNameString ("_HID", "QCOM8652", DeviceNode, NULL);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "GunyahRestrictedDmaPool: AmlCodeGenNameString _HID failed %r\n", Status));
     AmlDeleteTree (RootNode);

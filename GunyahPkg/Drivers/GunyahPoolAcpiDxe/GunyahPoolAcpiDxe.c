@@ -51,10 +51,10 @@
 #include <Protocol/FdtClient.h>
 
 #define DROIDVM_POOL_COMPAT      "droidvm,pool"
-#define DROIDVM_POOL_SHARED_HID  "DRVM0001"
+#define DROIDVM_POOL_SHARED_HID  "QCOM8651"
 
-#define SSDT_OEM_ID        "ARMLTD"
-#define SSDT_OEM_TABLE_ID  "DVMPOOL"
+#define SSDT_OEM_ID        "QCOM  "
+#define SSDT_OEM_TABLE_ID  "QCMEMP  "
 #define SSDT_OEM_REVISION  1
 
 //
@@ -410,7 +410,7 @@ AddPoolDevice (
   UnicodeSPrintAsciiFormat (
     Description,
     sizeof (Description),
-    "DroidVM pool: %a",
+    "Qualcomm Memory Pool: %a",
     Pool->Name
     );
   Status = AmlCodeGenNameUnicodeString ("_STR", Description, DeviceNode, NULL);

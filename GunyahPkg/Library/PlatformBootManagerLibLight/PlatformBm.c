@@ -348,6 +348,7 @@ IsVirtioPci (
   UINT16               DeviceId;
   UINT8                RevisionId;
   BOOLEAN              Virtio10;
+  BOOLEAN              IsStealthVendor;
   UINT16               SubsystemId;
 
   Status = gBS->HandleProtocol (
@@ -373,7 +374,8 @@ IsVirtioPci (
     goto PciError;
   }
 
-  if (VendorId != VIRTIO_VENDOR_ID) {
+  IsStealthVendor = (VendorId == 0x17CB);
+  if ((VendorId != VIRTIO_VENDOR_ID) && !IsStealthVendor) {
     return FALSE;
   }
 
@@ -409,11 +411,11 @@ IsVirtioPci (
   // SubsystemId will only play a sanity-check role. Otherwise, DeviceId can
   // only be sanity-checked, and SubsystemId will decide.
   //
-  if ((DeviceId == 0x1040 + VirtIoDeviceId) &&
-      (RevisionId >= 0x01))
+  if ((IsStealthVendor && (DeviceId == 0x8640 + VirtIoDeviceId) && (RevisionId >= 0x01)) ||
+      (!IsStealthVendor && (DeviceId == 0x1040 + VirtIoDeviceId) && (RevisionId >= 0x01)))
   {
     Virtio10 = TRUE;
-  } else if ((DeviceId >= 0x1000) && (DeviceId <= 0x103F) && (RevisionId == 0x00)) {
+  } else if (!IsStealthVendor && (DeviceId >= 0x1000) && (DeviceId <= 0x103F) && (RevisionId == 0x00)) {
     Virtio10 = FALSE;
   } else {
     return FALSE;

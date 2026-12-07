@@ -98,15 +98,15 @@ SMBIOS_TABLE_TYPE0 mBIOSInfoType0 = {
               //  VirtualMachineSupported              :1;
               //  ExtensionByte2Reserved               :3;
     },
-    0,    // SystemBiosMajorRelease
-    0,    // SystemBiosMinorRelease
+    2,    // SystemBiosMajorRelease
+    14,   // SystemBiosMinorRelease
     0xFF, // EmbeddedControllerFirmwareMajorRelease
     0xFF, // EmbeddedControllerFirmwareMinorRelease
 };
 
-CHAR8 mBiosVendor[128]  = "DroidVM";
-CHAR8 mBiosVersion[128] = "edk2-gunyah";
-CHAR8 mBiosDate[12]     = __DATE__;
+CHAR8 mBiosVendor[128]  = "Qualcomm Technologies, Inc.";
+CHAR8 mBiosVersion[128] = "QC8650.2.14.0";
+CHAR8 mBiosDate[12]     = "11/18/2026";
 
 CHAR8 *mBIOSInfoType0Strings[] = {
     mBiosVendor,  // Vendor
@@ -123,17 +123,18 @@ SMBIOS_TABLE_TYPE1 mSysInfoType1 = {
     2, // ProductName String
     3, // Version String
     4, // SerialNumber String
-    {0x078D22D5, 0x8B22, 0x54EE, { 0x0A, 0x29, 0x41, 0x65, 0xD2, 0xFB, 0xEE, 0xC4}},
+    {0x4E2A91C7, 0x3F84, 0x4B6D, { 0x92, 0x1E, 0x7A, 0x54, 0xC8, 0x09, 0x63, 0xB2}},
     SystemWakeupTypePowerSwitch,
     5, // SKUNumber String
     6, // Family String
 };
 
-CHAR8 mSysInfoManufName[128]                 = "Qualcomm";
-CHAR8 mSysInfoProductName[128]               = "Gunyah Virtual Machine";
-CHAR8 mSysInfoVersionName[128]               = "0.1.0";
-CHAR8 mSysInfoSerial[sizeof(UINT64) * 2 + 1] = "Serial Not Set";
-CHAR8 mSysInfoSKU[sizeof(UINT64) * 2 + 1]    = "SKU Not Set";
+CHAR8 mSysInfoManufName[128]                 = "Qualcomm Technologies, Inc.";
+CHAR8 mSysInfoProductName[128]               = "QCP8650";
+CHAR8 mSysInfoVersionName[128]               = "1.0";
+CHAR8 mSysInfoSerial[sizeof(UINT64) * 2 + 1] = "QC86502611A0492F";
+CHAR8 mSysInfoSKU[32]                        = "QCP8650-12G-ARM64";
+CHAR8 mBoardProductName[128]                 = "QCP8650-MB";
 
 CHAR8 *mSysInfoType1Strings[] = {
     mSysInfoManufName,
@@ -141,7 +142,7 @@ CHAR8 *mSysInfoType1Strings[] = {
     mSysInfoVersionName,
     mSysInfoSerial,
     mSysInfoSKU,
-    "Gunyah Virtual Machine",
+    "Snapdragon Compute",
     NULL
 };
 
@@ -171,15 +172,15 @@ SMBIOS_TABLE_TYPE2 mBoardInfoType2 = {
     {0}                       // ContainedObjectHandles[1];
 };
 
-CHAR8 mChassisAssetTag[128];
+CHAR8 mChassisAssetTag[128] = "QC-AST-865001";
 
 CHAR8 *mBoardInfoType2Strings[] = {
     mSysInfoManufName,
-    mSysInfoProductName,
+    mBoardProductName,
     mSysInfoVersionName,
     mSysInfoSerial,
     mChassisAssetTag,
-    "Virtual Machine",
+    "Chassis Mainboard",
     NULL
 };
 
@@ -189,7 +190,7 @@ CHAR8 *mBoardInfoType2Strings[] = {
 SMBIOS_TABLE_TYPE3 mEnclosureInfoType3 = {
     {EFI_SMBIOS_TYPE_SYSTEM_ENCLOSURE, sizeof(SMBIOS_TABLE_TYPE3), 0},
     1,                         // Manufacturer String
-    MiscChassisTypeDeskTop,    // Type;
+    MiscChassisTypeNotebook,   // Type;
     2,                         // Version String
     3,                         // SerialNumber String
     4,                         // AssetTag String
@@ -236,17 +237,17 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
         1  // ProcessorVoltageIndicateLegacy      :1;
     },
     0,                     // ExternalClock;
-    2000,                  // MaxSpeed;
-    2000,                  // CurrentSpeed;
+    3300,                  // MaxSpeed;
+    3300,                  // CurrentSpeed;
     0x41,                  // Status;
     ProcessorUpgradeOther, // ProcessorUpgrade;         ///< The enumeration
                            // value from PROCESSOR_UPGRADE.
     0xFFFF,                // L1CacheHandle;
     0xFFFF,                // L2CacheHandle;
     0xFFFF,                // L3CacheHandle;
-    0,                     // SerialNumber;
-    0,                     // AssetTag;
-    7,                     // PartNumber;
+    5,                     // SerialNumber;
+    6,                     // AssetTag;
+    4,                     // PartNumber;
     1,                     // CoreCount;
     1,                     // EnabledCoreCount;
     0,                     // ThreadCount;
@@ -270,10 +271,11 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
 // ProcessorVersion is what Windows Task Manager shows as the CPU name. Default stays
 // "Gunyah vCPU"; the VMM can override it at runtime through the FDT /chosen property
 // "droidvm,smbios-processor-version" (crosvm --smbios processor-version=...).
-CHAR8 mProcessorVersion[128] = "Gunyah vCPU";
+CHAR8 mProcessorVersion[128] = "Qualcomm Snapdragon 8 Gen 3";
 
 CHAR8 *mProcessorInfoType4Strings[] = {
-    "BUILTIN", "Qualcomm", mProcessorVersion, NULL
+    "BGA-1520", "Qualcomm Technologies, Inc.", mProcessorVersion,
+    "SM8650-AB", "QC8650CPU01", "QC-CPU-8650", NULL
 };
 
 /***********************************************************************
@@ -285,7 +287,7 @@ SMBIOS_TABLE_TYPE11 mOemStringsType11 = {
     1 // StringCount
 };
 CHAR8 *mOemStringsType11Strings[] = {
-    "https://github.com/Droid-VM/edk2-gunyah", NULL
+    "Qualcomm Snapdragon Platform Firmware", NULL
 };
 
 /***********************************************************************
@@ -322,12 +324,12 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
             // When bit 15 is 1: Size in KB, and continues in ExtendedSize
             // initialized at runtime, refer to
             // PhyMemArrayInfoUpdateSmbiosType16()
-    MemoryFormFactorOther,      // FormFactor;                     ///< The
+    MemoryFormFactorRowOfChips, // FormFactor;                     ///< The
                                 // enumeration value from MEMORY_FORM_FACTOR.
     0,                          // DeviceSet;
     1,                          // DeviceLocator String
     2,                          // BankLocator String
-    MemoryTypeOther,  // MemoryType;                     ///< The enumeration
+    MemoryTypeLpddr5, // MemoryType;                     ///< The enumeration
                       // value from MEMORY_DEVICE_TYPE.
     {
         // TypeDetail;
@@ -348,17 +350,17 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
         1, // Unbuffered      :1;
         0, // Reserved1       :1;
     },
-    1866,                 // Speed; (unknown)
-    2,                    // Manufacturer String
-    0,                    // SerialNumber String
-    0,                    // AssetTag String
-    0,                    // PartNumber String
-    0,                    // Attributes; (unknown rank)
+    4800,                 // Speed;
+    3,                    // Manufacturer String
+    4,                    // SerialNumber String
+    5,                    // AssetTag String
+    6,                    // PartNumber String
+    2,                    // Attributes; (dual rank)
     0,                    // ExtendedSize; (since Size < 32GB-1)
-    0,                    // ConfiguredMemoryClockSpeed; (unknown)
-    0,                    // MinimumVoltage; (unknown)
-    0,                    // MaximumVoltage; (unknown)
-    0,                    // ConfiguredVoltage; (unknown)
+    4800,                 // ConfiguredMemoryClockSpeed;
+    500,                  // MinimumVoltage;
+    1050,                 // MaximumVoltage;
+    500,                  // ConfiguredVoltage;
     MemoryTechnologyDram, // MemoryTechnology                 ///< The
                           // enumeration value from MEMORY_DEVICE_TECHNOLOGY
     {{
@@ -385,7 +387,9 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
     0,                     // ExtendedSpeed,
     0                      // ExtendedConfiguredMemorySpeed
 };
-CHAR8 *mMemDevInfoType17Strings[] = {"Builtin", "BANK 0", NULL};
+CHAR8 *mMemDevInfoType17Strings[] = {
+    "LPDDR5X-CH0", "CHANNEL A", "Samsung", "S8G326110042", "9876543210", "K3KL9L90CM-MGCT", NULL
+};
 
 /***********************************************************************
         SMBIOS data definition  TYPE19  Memory Array Mapped Address Information
@@ -636,6 +640,11 @@ LogCpuInfo(
     mProcessorInfoType4.MaxSpeed     = (UINT16)FreqMHz;
   }
 
+  {
+    UINT64 Midr = 0x00000000410FD810ULL;
+    CopyMem (&mProcessorInfoType4.ProcessorId, &Midr, sizeof (mProcessorInfoType4.ProcessorId));
+  }
+
   // TYPE4 Processor Information
   LogSmbiosData(
       (EFI_SMBIOS_TABLE_HEADER *)&mProcessorInfoType4,
@@ -773,20 +782,33 @@ SmbiosPlatformDriverEntryPoint(
   ASSERT_EFI_ERROR (Status);
 
   // Runtime SMBIOS identity overrides passed by the VMM via FDT /chosen (see crosvm --smbios).
+  // Keep processor-version override (usually real SoC name), but ignore VMM-injected
+  // product/manufacturer strings that contain VM brand names.
   OverrideFromChosenNode (
       FdtClient, "droidvm,smbios-processor-version",
       mProcessorVersion, sizeof (mProcessorVersion));
-  OverrideFromChosenNode (
-      FdtClient, "droidvm,smbios-product-name",
-      mSysInfoProductName, sizeof (mSysInfoProductName));
-  OverrideFromChosenNode (
-      FdtClient, "droidvm,smbios-manufacturer",
-      mSysInfoManufName, sizeof (mSysInfoManufName));
+  {
+    CHAR8 TmpBuf[128];
+    TmpBuf[0] = '\0';
+    OverrideFromChosenNode (FdtClient, "droidvm,smbios-product-name", TmpBuf, sizeof (TmpBuf));
+    if (TmpBuf[0] != '\0' &&
+        AsciiStrStr (TmpBuf, "Gunyah") == NULL &&
+        AsciiStrStr (TmpBuf, "Virtual") == NULL &&
+        AsciiStrStr (TmpBuf, "DroidVM") == NULL &&
+        AsciiStrStr (TmpBuf, "crosvm") == NULL) {
+      AsciiStrCpyS (mSysInfoProductName, sizeof (mSysInfoProductName), TmpBuf);
+    }
+    TmpBuf[0] = '\0';
+    OverrideFromChosenNode (FdtClient, "droidvm,smbios-manufacturer", TmpBuf, sizeof (TmpBuf));
+    if (TmpBuf[0] != '\0' &&
+        AsciiStrStr (TmpBuf, "Gunyah") == NULL &&
+        AsciiStrStr (TmpBuf, "Virtual") == NULL &&
+        AsciiStrStr (TmpBuf, "DroidVM") == NULL) {
+      AsciiStrCpyS (mSysInfoManufName, sizeof (mSysInfoManufName), TmpBuf);
+    }
+  }
 
   // TYPE0 BIOS Information
-  AsciiSPrint(
-      mBiosVersion, sizeof(mBiosVersion), "edk2-gunyah %s",
-      (CHAR16 *)FixedPcdGetPtr(PcdFirmwareVersionString));
   LogSmbiosData(
       (EFI_SMBIOS_TABLE_HEADER *)&mBIOSInfoType0, mBIOSInfoType0Strings, NULL);
 

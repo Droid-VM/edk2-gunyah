@@ -1,0 +1,97 @@
+diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
+index dd8d9eb..f07cd14 100644
+--- a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
++++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
+@@ -6,7 +6,7 @@
+ 
+ **/
+ 
+-DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "ARMLTD", "ARM-KVMT", 1) {
++DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "QCOM  ", "QCP8650 ", 1) {
+   Scope (_SB) {
+     //
+     // Most ACPI tables for Kvmtool firmware are
+diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.c b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.c
+index a6c9654..d120086 100644
+--- a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.c
++++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.c
+@@ -146,7 +146,7 @@ EDKII_PLATFORM_REPOSITORY_INFO  mKvmtoolPlatRepositoryInfo = {
+   //
+   // Power management profile information
+   //
+-  { EFI_ACPI_6_3_PM_PROFILE_ENTERPRISE_SERVER },    // PowerManagement Profile
++  { EFI_ACPI_6_3_PM_PROFILE_MOBILE },    // PowerManagement Profile
+ 
+   //
+   // ITS group node
+diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
+index 8070da6..fbec898 100644
+--- a/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
++++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManager.h
+@@ -27,7 +27,7 @@ extern CHAR8  dsdt_aml_code[];
+ ///
+ /// The OEM ID
+ ///
+-#define CFG_MGR_OEM_ID  { 'A', 'R', 'M', 'L', 'T', 'D' }
++#define CFG_MGR_OEM_ID  { 'Q', 'C', 'O', 'M', ' ', ' ' }
+ 
+ ///
+ /// Memory address size limit. Assume the whole address space.
+diff --git a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
+index ef0ab9a..89bc86d 100644
+--- a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
++++ b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
+@@ -13,7 +13,7 @@
+     - {codegen}  - Data generated using AML Codegen APIs.
+ **/
+ 
+-DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "ARMLTD", "SERIAL", 1) {
++DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "QCOM  ", "QCUART  ", 1) {
+   Scope (_SB) {
+     // UART PL011
+     Device (COM0) {                                       // {template}
+diff --git a/OvmfPkg/Virtio10Dxe/Virtio10.c b/OvmfPkg/Virtio10Dxe/Virtio10.c
+index 970524f..630ac7e 100644
+--- a/OvmfPkg/Virtio10Dxe/Virtio10.c
++++ b/OvmfPkg/Virtio10Dxe/Virtio10.c
+@@ -1018,9 +1018,12 @@ Virtio10BindingSupported (
+   // Recognize non-transitional modern devices. Also, we'll have to parse the
+   // PCI capability list, so make sure the CapabilityPtr field will be valid.
+   //
+-  if ((Pci.Hdr.VendorId == VIRTIO_VENDOR_ID) &&
+-      (Pci.Hdr.DeviceId >= 0x1040) &&
+-      (Pci.Hdr.DeviceId <= 0x107F) &&
++  if ((((Pci.Hdr.VendorId == VIRTIO_VENDOR_ID) &&
++        (Pci.Hdr.DeviceId >= 0x1040) &&
++        (Pci.Hdr.DeviceId <= 0x107F)) ||
++       ((Pci.Hdr.VendorId == 0x17CB) &&
++        (Pci.Hdr.DeviceId >= 0x8640) &&
++        (Pci.Hdr.DeviceId <= 0x867F))) &&
+       (Pci.Hdr.RevisionID >= 0x01) &&
+       (Pci.Device.SubsystemID >= 0x40) &&
+       ((Pci.Hdr.Status & EFI_PCI_STATUS_CAPABILITY) != 0))
+@@ -1033,10 +1036,10 @@ Virtio10BindingSupported (
+     // framebuffer from the firmware, we should leave virtio-vga to
+     // QemuVideoDxe, and support only virtio-gpu-pci here.
+     //
+-    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050, but only the
+-    // former has device class PCI_CLASS_DISPLAY_VGA.
++    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050 (or 0x8650),
++    // but only the former has device class PCI_CLASS_DISPLAY_VGA.
+     //
+-    if ((Pci.Hdr.DeviceId != 0x1050) || !IS_PCI_VGA (&Pci)) {
++    if (((Pci.Hdr.DeviceId != 0x1050) && (Pci.Hdr.DeviceId != 0x8650)) || !IS_PCI_VGA (&Pci)) {
+       Status = EFI_SUCCESS;
+     }
+   }
+@@ -1097,7 +1100,9 @@ Virtio10BindingStart (
+     goto ClosePciIo;
+   }
+ 
+-  Device->VirtIo.SubSystemDeviceId = Pci.Hdr.DeviceId - 0x1040;
++  Device->VirtIo.SubSystemDeviceId = (Pci.Hdr.VendorId == 0x17CB)
++                                     ? (Pci.Hdr.DeviceId - 0x8640)
++                                     : (Pci.Hdr.DeviceId - 0x1040);
+ 
+   Status = ParseCapabilities (Device);
+   if (EFI_ERROR (Status)) {

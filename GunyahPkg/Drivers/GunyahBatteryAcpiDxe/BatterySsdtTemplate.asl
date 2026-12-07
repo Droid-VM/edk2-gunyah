@@ -12,7 +12,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "DRVM  ", "BATTERY ", 1)
+DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "QCOM  ", "QCBATT  ", 1)
 {
   Scope (\_SB)
   {
@@ -119,10 +119,10 @@ DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "DRVM  ", "BATTERY ", 1)
         0x000000FA, // 6: Design Capacity of Low (5%)
         0x00000001, // 7: Capacity Granularity 1 (mAh)
         0x00000001, // 8: Capacity Granularity 2 (mAh)
-        "Goldfish", // 9: Model Number
-        "0001",     // 10: Serial Number
-        "Li-Ion",   // 11: Battery Type
-        "DroidVM"   // 12: OEM Information
+        "QC-BAT-8650", // 9: Model Number
+        "261108492",   // 10: Serial Number
+        "Li-Ion",      // 11: Battery Type
+        "Qualcomm"     // 12: OEM Information
       })
 
       Method (_BIF, 0, Serialized)
