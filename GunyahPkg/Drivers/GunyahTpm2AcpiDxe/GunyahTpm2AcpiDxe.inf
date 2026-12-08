@@ -20,13 +20,12 @@
   EmbeddedPkg/EmbeddedPkg.dec
   MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
-  DynamicTablesPkg/DynamicTablesPkg.dec
 
 [LibraryClasses]
-  AmlLib
   BaseLib
   BaseMemoryLib
   DebugLib
+  DxeServicesTableLib
   MemoryAllocationLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
