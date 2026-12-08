@@ -20,15 +20,19 @@
 #include <Protocol/FdtClient.h>
 
 #define TPM_CRB_COMPAT            "tcg,tpm-crb"
+#define TPM_CRB_DEFAULT_BASE      0x00008000ULL
+#define TPM_CRB_DEFAULT_SIZE      0x00001000ULL
 #define TPM_CRB_CTRL_AREA_OFFSET  0x40
 #define TPM2_START_METHOD_CRB     7
 
 #pragma pack(1)
 typedef struct {
   EFI_ACPI_DESCRIPTION_HEADER  Header;
-  UINT32                       Flags;
+  UINT16                       PlatformClass;
+  UINT16                       Reserved;
   UINT64                       AddressOfControlArea;
   UINT32                       StartMethod;
+  UINT8                        StartMethodParameters[12];
 } GUNYAH_TPM2_ACPI_TABLE;
 #pragma pack()
 
@@ -128,17 +132,18 @@ InstallTpm2Acpi (
     return Status;
   }
 
-  // 1) Install ACPI TPM2 table (Start Method 7 = CRB).
+  // 1) Install ACPI TPM2 table (Rev 4, 64 bytes with zeroed StartMethodParameters, Start Method 7 = CRB).
   ZeroMem (&Tpm2Table, sizeof (Tpm2Table));
   Tpm2Table.Header.Signature       = SIGNATURE_32 ('T', 'P', 'M', '2');
   Tpm2Table.Header.Length          = sizeof (GUNYAH_TPM2_ACPI_TABLE);
   Tpm2Table.Header.Revision        = 4;
   CopyMem (Tpm2Table.Header.OemId, "LENOVO", 6);
-  CopyMem (&Tpm2Table.Header.OemTableId, "TP-N42  ", 8);
+  CopyMem (&Tpm2Table.Header.OemTableId, "TP-TPM2 ", 8);
   Tpm2Table.Header.OemRevision     = 0x00001320;
   Tpm2Table.Header.CreatorId       = SIGNATURE_32 ('L', 'N', 'V', ' ');
   Tpm2Table.Header.CreatorRevision = 0x00000001;
-  Tpm2Table.Flags                  = 0;
+  Tpm2Table.PlatformClass          = 0;
+  Tpm2Table.Reserved               = 0;
   Tpm2Table.AddressOfControlArea   = TpmBase + TPM_CRB_CTRL_AREA_OFFSET;
   Tpm2Table.StartMethod            = TPM2_START_METHOD_CRB;
 
@@ -153,39 +158,55 @@ InstallTpm2Acpi (
     return Status;
   }
 
-  // 2) Patch and install TPM0 (MSFT0101) SSDT.
-  Status = AmlParseDefinitionBlock (
-             (CONST EFI_ACPI_DESCRIPTION_HEADER *)tpm2ssdttemplate_aml_code,
-             &RootNode
-             );
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "GunyahTpm2: AmlParseDefinitionBlock failed: %r\n", Status));
-    return Status;
-  }
+  // 2) Install TPM0 (MSFT0101) SSDT. Use the iasl-compiled template directly when
+  //    base/size match the default 0x8000/0x1000 to avoid unnecessary AML rewriting.
+  if ((TpmBase == TPM_CRB_DEFAULT_BASE) && (TpmSize == TPM_CRB_DEFAULT_SIZE)) {
+    CONST EFI_ACPI_DESCRIPTION_HEADER  *TemplateHdr =
+      (CONST EFI_ACPI_DESCRIPTION_HEADER *)tpm2ssdttemplate_aml_code;
+    Status = AcpiTableProtocol->InstallAcpiTable (
+                                  AcpiTableProtocol,
+                                  (VOID *)TemplateHdr,
+                                  TemplateHdr->Length,
+                                  &TableKey
+                                  );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "GunyahTpm2: InstallAcpiTable(SSDT template) failed: %r\n", Status));
+      return Status;
+    }
+  } else {
+    Status = AmlParseDefinitionBlock (
+               (CONST EFI_ACPI_DESCRIPTION_HEADER *)tpm2ssdttemplate_aml_code,
+               &RootNode
+               );
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "GunyahTpm2: AmlParseDefinitionBlock failed: %r\n", Status));
+      return Status;
+    }
 
-  Status = PatchTpm0Crs (RootNode, TpmBase, TpmSize);
-  if (EFI_ERROR (Status)) {
+    Status = PatchTpm0Crs (RootNode, TpmBase, TpmSize);
+    if (EFI_ERROR (Status)) {
+      AmlDeleteTree (RootNode);
+      return Status;
+    }
+
+    Status = AmlSerializeDefinitionBlock (RootNode, &SsdtTable);
     AmlDeleteTree (RootNode);
-    return Status;
-  }
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "GunyahTpm2: AmlSerializeDefinitionBlock failed: %r\n", Status));
+      return Status;
+    }
 
-  Status = AmlSerializeDefinitionBlock (RootNode, &SsdtTable);
-  AmlDeleteTree (RootNode);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "GunyahTpm2: AmlSerializeDefinitionBlock failed: %r\n", Status));
-    return Status;
-  }
-
-  Status = AcpiTableProtocol->InstallAcpiTable (
-                                AcpiTableProtocol,
-                                SsdtTable,
-                                SsdtTable->Length,
-                                &TableKey
-                                );
-  FreePool (SsdtTable);
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "GunyahTpm2: InstallAcpiTable(SSDT) failed: %r\n", Status));
-    return Status;
+    Status = AcpiTableProtocol->InstallAcpiTable (
+                                  AcpiTableProtocol,
+                                  SsdtTable,
+                                  SsdtTable->Length,
+                                  &TableKey
+                                  );
+    FreePool (SsdtTable);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "GunyahTpm2: InstallAcpiTable(SSDT) failed: %r\n", Status));
+      return Status;
+    }
   }
 
   DEBUG ((

@@ -7,14 +7,13 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-DefinitionBlock ("Tpm2SsdtTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ", 0x00001320)
+DefinitionBlock ("Tpm2SsdtTemplate.aml", "SSDT", 2, "LENOVO", "TP-TPM2 ", 0x00001320)
 {
   Scope (\_SB)
   {
     Device (TPM0)
     {
       Name (_HID, "MSFT0101")
-      Name (_CID, "MSFT0101")
       Name (_STR, Unicode ("TPM 2.0 Device"))
       Name (_UID, 1)
 
