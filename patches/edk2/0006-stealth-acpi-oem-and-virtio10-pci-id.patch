@@ -54,7 +54,7 @@ diff --git a/OvmfPkg/Virtio10Dxe/Virtio10.c b/OvmfPkg/Virtio10Dxe/Virtio10.c
 index 970524f..630ac7e 100644
 --- a/OvmfPkg/Virtio10Dxe/Virtio10.c
 +++ b/OvmfPkg/Virtio10Dxe/Virtio10.c
-@@ -1018,9 +1018,12 @@ Virtio10BindingSupported (
+@@ -1018,9 +1018,16 @@ Virtio10BindingSupported (
    // Recognize non-transitional modern devices. Also, we'll have to parse the
    // PCI capability list, so make sure the CapabilityPtr field will be valid.
    //
@@ -65,33 +65,58 @@ index 970524f..630ac7e 100644
 +        (Pci.Hdr.DeviceId >= 0x1040) &&
 +        (Pci.Hdr.DeviceId <= 0x107F)) ||
 +       ((Pci.Hdr.VendorId == 0x17CB) &&
-+        (Pci.Hdr.DeviceId >= 0x8640) &&
-+        (Pci.Hdr.DeviceId <= 0x867F))) &&
++        ((Pci.Hdr.DeviceId == 0x1107) || (Pci.Hdr.DeviceId == 0x0306) ||
++         (Pci.Hdr.DeviceId == 0x040A) || (Pci.Hdr.DeviceId == 0x050E) ||
++         (Pci.Hdr.DeviceId == 0x0512) || (Pci.Hdr.DeviceId == 0x0308) ||
++         (Pci.Hdr.DeviceId == 0x040C) || (Pci.Hdr.DeviceId == 0x011A) ||
++         (Pci.Hdr.DeviceId == 0x0204) || (Pci.Hdr.DeviceId == 0x040E) ||
++         (Pci.Hdr.DeviceId == 0x0701) || (Pci.Hdr.DeviceId == 0x030C) ||
++         (Pci.Hdr.DeviceId == 0x030E) || (Pci.Hdr.DeviceId == 0x0602) ||
++         (Pci.Hdr.DeviceId == 0x0518) || ((Pci.Hdr.DeviceId >= 0x0900) && (Pci.Hdr.DeviceId <= 0x09FF))))) &&
        (Pci.Hdr.RevisionID >= 0x01) &&
        (Pci.Device.SubsystemID >= 0x40) &&
        ((Pci.Hdr.Status & EFI_PCI_STATUS_CAPABILITY) != 0))
-@@ -1033,10 +1036,10 @@ Virtio10BindingSupported (
+@@ -1033,10 +1040,10 @@ Virtio10BindingSupported (
      // framebuffer from the firmware, we should leave virtio-vga to
      // QemuVideoDxe, and support only virtio-gpu-pci here.
      //
 -    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050, but only the
 -    // former has device class PCI_CLASS_DISPLAY_VGA.
-+    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050 (or 0x8650),
++    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050 (or 0x011A),
 +    // but only the former has device class PCI_CLASS_DISPLAY_VGA.
      //
 -    if ((Pci.Hdr.DeviceId != 0x1050) || !IS_PCI_VGA (&Pci)) {
-+    if (((Pci.Hdr.DeviceId != 0x1050) && (Pci.Hdr.DeviceId != 0x8650)) || !IS_PCI_VGA (&Pci)) {
++    if (((Pci.Hdr.DeviceId != 0x1050) && (Pci.Hdr.DeviceId != 0x011A)) || !IS_PCI_VGA (&Pci)) {
        Status = EFI_SUCCESS;
      }
    }
-@@ -1097,7 +1100,9 @@ Virtio10BindingStart (
+@@ -1097,7 +1104,26 @@ Virtio10BindingStart (
      goto ClosePciIo;
    }
  
 -  Device->VirtIo.SubSystemDeviceId = Pci.Hdr.DeviceId - 0x1040;
-+  Device->VirtIo.SubSystemDeviceId = (Pci.Hdr.VendorId == 0x17CB)
-+                                     ? (Pci.Hdr.DeviceId - 0x8640)
-+                                     : (Pci.Hdr.DeviceId - 0x1040);
++  if (Pci.Hdr.VendorId == 0x17CB) {
++    switch (Pci.Hdr.DeviceId) {
++      case 0x1107: Device->VirtIo.SubSystemDeviceId = 1;  break;
++      case 0x0306: Device->VirtIo.SubSystemDeviceId = 2;  break;
++      case 0x040A: Device->VirtIo.SubSystemDeviceId = 3;  break;
++      case 0x050E: Device->VirtIo.SubSystemDeviceId = 4;  break;
++      case 0x0512: Device->VirtIo.SubSystemDeviceId = 5;  break;
++      case 0x0308: Device->VirtIo.SubSystemDeviceId = 8;  break;
++      case 0x040C: Device->VirtIo.SubSystemDeviceId = 9;  break;
++      case 0x011A: Device->VirtIo.SubSystemDeviceId = 16; break;
++      case 0x0204: Device->VirtIo.SubSystemDeviceId = 18; break;
++      case 0x040E: Device->VirtIo.SubSystemDeviceId = 19; break;
++      case 0x0701: Device->VirtIo.SubSystemDeviceId = 25; break;
++      case 0x030C: Device->VirtIo.SubSystemDeviceId = 26; break;
++      case 0x030E: Device->VirtIo.SubSystemDeviceId = 27; break;
++      case 0x0602: Device->VirtIo.SubSystemDeviceId = 48; break;
++      case 0x0518: Device->VirtIo.SubSystemDeviceId = 60; break;
++      default:     Device->VirtIo.SubSystemDeviceId = (UINT16)(((Pci.Hdr.DeviceId - 0x0900 + 256 - 3) * 183) & 0xFF); break;
++    }
++  } else {
++    Device->VirtIo.SubSystemDeviceId = Pci.Hdr.DeviceId - 0x1040;
++  }
  
    Status = ParseCapabilities (Device);
    if (EFI_ERROR (Status)) {

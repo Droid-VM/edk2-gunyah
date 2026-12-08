@@ -124,6 +124,7 @@ CHAR8 mSysInfoProductName[128]               = "21N1CTO1WW";
 CHAR8 mSysInfoVersionName[128]               = "ThinkPad T14s Gen 6";
 CHAR8 mSysInfoSerial[sizeof(UINT64) * 2 + 1] = "PF4K92M8";
 CHAR8 mSysInfoSKU[64]                        = "LENOVO_MT_21N1_BU_Think_FM_ThinkPad T14s Gen 6";
+CHAR8 mSysInfoFamily[64]                     = "ThinkPad T14s Gen 6";
 CHAR8 mBoardProductName[128]                 = "21N1CTO1WW";
 CHAR8 mBoardVersionName[64]                  = "SDK0T76463 WIN";
 
@@ -133,7 +134,7 @@ CHAR8 *mSysInfoType1Strings[] = {
     mSysInfoVersionName,
     mSysInfoSerial,
     mSysInfoSKU,
-    "ThinkPad T14s Gen 6",
+    mSysInfoFamily,
     NULL
 };
 
@@ -306,23 +307,6 @@ SMBIOS_TABLE_TYPE7 mCacheL2Type7 = {
 };
 CHAR8 *mCacheL2Strings[] = { "L2 Cache", NULL };
 
-SMBIOS_TABLE_TYPE7 mCacheL3Type7 = {
-    {EFI_SMBIOS_TYPE_CACHE_INFORMATION, sizeof(SMBIOS_TABLE_TYPE7), 0},
-    1,                                  // SocketDesignation
-    0x0182,                             // Write-Back, Enabled, Internal, L3
-    { 12288, 0 },                       // MaximumCacheSize = 12 MB
-    { 12288, 0 },                       // InstalledSize = 12 MB
-    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
-    { 0, 0, 0, 0, 0, 1, 0 },            // Synchronous SRAM
-    0,                                  // CacheSpeed
-    0x05,                               // Single-bit ECC
-    CacheTypeUnified,                   // SystemCacheType
-    CacheAssociativity16Way,            // Associativity
-    { 12288, 0 },                       // MaximumCacheSize2
-    { 12288, 0 }                        // InstalledSize2
-};
-CHAR8 *mCacheL3Strings[] = { "L3 Cache", NULL };
-
 /***********************************************************************
         SMBIOS data definition  TYPE 11  OEM Strings
 ************************************************************************/
@@ -331,8 +315,9 @@ SMBIOS_TABLE_TYPE11 mOemStringsType11 = {
     {EFI_SMBIOS_TYPE_OEM_STRINGS, sizeof(SMBIOS_TABLE_TYPE11), 0},
     1 // StringCount
 };
+CHAR8 mOemBiosString[64] = "LENOVO_BIOS_N42ET46W";
 CHAR8 *mOemStringsType11Strings[] = {
-    "LENOVO_BIOS_N42ET46W", NULL
+    mOemBiosString, NULL
 };
 
 /***********************************************************************
@@ -348,7 +333,7 @@ SMBIOS_TABLE_TYPE16 mPhyMemArrayInfoType16 = {
     MemoryErrorCorrectionNone,      // MemoryErrorCorrection;          ///< The
                                     // enumeration value from
                                     // MEMORY_ERROR_CORRECTION.
-    0x800000,                       // MaximumCapacity;
+    0x2000000,                      // MaximumCapacity (32 GiB in KB);
     0xFFFE,                         // MemoryErrorInformationHandle;
     1,                              // NumberOfMemoryDevices;
     0x00000000ULL,                  // ExtendedMaximumCapacity;
@@ -395,14 +380,14 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
         1, // Unbuffered      :1;
         0, // Reserved1       :1;
     },
-    6400,                 // Speed (LPDDR5X-6400)
+    8448,                 // Speed (LPDDR5X-8448)
     3,                    // Manufacturer String
     4,                    // SerialNumber String
     5,                    // AssetTag String
     6,                    // PartNumber String
     2,                    // Attributes; (dual rank)
     0,                    // ExtendedSize; (since Size < 32GB-1)
-    6400,                 // ConfiguredMemoryClockSpeed;
+    8448,                 // ConfiguredMemoryClockSpeed;
     500,                  // MinimumVoltage;
     1050,                 // MaximumVoltage;
     500,                  // ConfiguredVoltage;
@@ -432,8 +417,10 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
     0,                     // ExtendedSpeed,
     0                      // ExtendedConfiguredMemorySpeed
 };
+CHAR8 mMemManuf[32] = "Micron";
+CHAR8 mMemPart[32]  = "MT62F2G32D4DS-023 WT";
 CHAR8 *mMemDevInfoType17Strings[] = {
-    "Controller0-ChannelA", "BANK 0", "Samsung", "00000000", "None", "K3KL9L90CM-MGCT", NULL
+    "Controller0-ChannelA", "BANK 0", mMemManuf, "00000000", "None", mMemPart, NULL
 };
 
 /***********************************************************************
@@ -725,79 +712,63 @@ GetMaxCpuFreqMHzFromFdt (
 }
 
 STATIC
-VOID
-DetectProcessorIdentity (
-  IN BOOLEAN  VersionOverridden,
-  IN UINT64   Midr,
-  IN UINT32   MaxFreqMHz
+UINT32
+CountFdtCpus (
+  IN FDT_CLIENT_PROTOCOL  *FdtClient
   )
 {
-  UINT32  Implementer = (UINT32)((Midr >> 24) & 0xFF);
-  UINT32  PartNum     = (UINT32)((Midr >> 4) & 0xFFF);
+  EFI_STATUS  Status;
+  INT32       Node;
+  UINT32      Count = 0;
 
-  AsciiSPrint (mProcessorSerial, sizeof (mProcessorSerial), "%016llX", Midr);
-
-  if (!VersionOverridden) {
-    if (Implementer == 0x51) {
-      // Qualcomm Oryon custom cores
-      if ((PartNum == 0x002) || (MaxFreqMHz >= 4450)) {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Elite Gen 5");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8850");
-      } else if (PartNum == 0x001) {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Elite");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8750");
-      } else {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Oryon");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "QCOM-ORYON");
-      }
-    } else if (Implementer == 0x41) {
-      // ARM Cortex cores (Kryo-branded on Snapdragon)
-      if ((PartNum == 0xD82) || (PartNum == 0xD81) || (PartNum == 0xD80)) {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Gen 3");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8650");
-      } else if ((PartNum == 0xD4E) || (PartNum == 0xD4D) || (PartNum == 0xD47) || (PartNum == 0xD46)) {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon 8 Gen 2");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8550");
-      } else if ((PartNum == 0xD85) || (PartNum == 0xD87)) {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Processor");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv9.2");
-      } else {
-        AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Qualcomm Snapdragon Processor");
-        AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
-      }
-    } else {
-      AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "ARM64 Processor");
-      AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
-    }
-    return;
+  Status = FdtClient->FindCompatibleNode (FdtClient, "arm,armv8", &Node);
+  while (!EFI_ERROR (Status)) {
+    Count++;
+    Status = FdtClient->FindNextCompatibleNode (FdtClient, "arm,armv8", Node, &Node);
   }
+  return Count;
+}
 
-  // Version was provided by VMM via FDT /chosen: derive matching PartNumber dynamically
-  if ((AsciiStrStr (mProcessorVersion, "8850") != NULL) ||
-      (AsciiStrStr (mProcessorVersion, "Elite Gen 5") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8850");
-  } else if ((AsciiStrStr (mProcessorVersion, "8845") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8 Gen 5") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8845");
-  } else if ((AsciiStrStr (mProcessorVersion, "8750") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8 Elite") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8750");
-  } else if ((AsciiStrStr (mProcessorVersion, "8735") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8s Gen 4") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8735");
-  } else if ((AsciiStrStr (mProcessorVersion, "8650") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8 Gen 3") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8650");
-  } else if ((AsciiStrStr (mProcessorVersion, "8635") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8s Gen 3") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8635");
-  } else if ((AsciiStrStr (mProcessorVersion, "8550") != NULL) ||
-             (AsciiStrStr (mProcessorVersion, "8 Gen 2") != NULL)) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "SM8550");
-  } else if (Implementer == 0x51) {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "QCOM-ORYON");
+STATIC
+VOID
+SelectPlatformSmbiosIdentity (
+  IN UINT32  CpuCount
+  )
+{
+  // Match SMBIOS laptop SKU and Snapdragon X processor to actual vCPU count so
+  // chassis model, core count, homogeneous MIDR_EL1 (CP 4000), and Adreno X1 GPU
+  // are 100% self-consistent with real retail Windows-on-ARM Lenovo hardware.
+  if (CpuCount <= 8) {
+    AsciiStrCpyS (mBiosVersion, sizeof (mBiosVersion), "Q0CN24WW (1.24 )");
+    AsciiStrCpyS (mOemBiosString, sizeof (mOemBiosString), "LENOVO_BIOS_Q0CN24WW");
+    AsciiStrCpyS (mSysInfoProductName, sizeof (mSysInfoProductName), "83HL000QUS");
+    AsciiStrCpyS (mSysInfoVersionName, sizeof (mSysInfoVersionName), "IdeaPad Slim 5x 14Q8X9");
+    AsciiStrCpyS (mSysInfoFamily, sizeof (mSysInfoFamily), "IdeaPad Slim 5x 14Q8X9");
+    AsciiStrCpyS (mSysInfoSKU, sizeof (mSysInfoSKU), "LENOVO_MT_83HL_BU_idea_FM_IdeaPad Slim 5x 14Q8X9");
+    AsciiStrCpyS (mBoardProductName, sizeof (mBoardProductName), "LNVNB161216");
+    AsciiStrCpyS (mBoardVersionName, sizeof (mBoardVersionName), "SDK0T76463 WIN");
+    AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Snapdragon(R) X Plus - X1P42100 - Qualcomm(R) Oryon(TM) CPU");
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "X1P-42-100");
+  } else if (CpuCount <= 10) {
+    AsciiStrCpyS (mBiosVersion, sizeof (mBiosVersion), "N42ET46W (1.32 )");
+    AsciiStrCpyS (mOemBiosString, sizeof (mOemBiosString), "LENOVO_BIOS_N42ET46W");
+    AsciiStrCpyS (mSysInfoProductName, sizeof (mSysInfoProductName), "21N1CTO1WW");
+    AsciiStrCpyS (mSysInfoVersionName, sizeof (mSysInfoVersionName), "ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mSysInfoFamily, sizeof (mSysInfoFamily), "ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mSysInfoSKU, sizeof (mSysInfoSKU), "LENOVO_MT_21N1_BU_Think_FM_ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mBoardProductName, sizeof (mBoardProductName), "21N1CTO1WW");
+    AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Snapdragon(R) X Plus - X1P64100 - Qualcomm(R) Oryon(TM) CPU");
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "X1P-64-100");
   } else {
-    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "ARMv8-A");
+    AsciiStrCpyS (mBiosVersion, sizeof (mBiosVersion), "N42ET46W (1.32 )");
+    AsciiStrCpyS (mOemBiosString, sizeof (mOemBiosString), "LENOVO_BIOS_N42ET46W");
+    AsciiStrCpyS (mSysInfoProductName, sizeof (mSysInfoProductName), "21N1CTO1WW");
+    AsciiStrCpyS (mSysInfoVersionName, sizeof (mSysInfoVersionName), "ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mSysInfoFamily, sizeof (mSysInfoFamily), "ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mSysInfoSKU, sizeof (mSysInfoSKU), "LENOVO_MT_21N1_BU_Think_FM_ThinkPad T14s Gen 6");
+    AsciiStrCpyS (mBoardProductName, sizeof (mBoardProductName), "21N1CTO1WW");
+    AsciiStrCpyS (mProcessorVersion, sizeof (mProcessorVersion), "Snapdragon(R) X Elite - X1E78100 - Qualcomm(R) Oryon(TM) CPU");
+    AsciiStrCpyS (mProcessorPartNumber, sizeof (mProcessorPartNumber), "X1E-78-100");
   }
 }
 
@@ -805,31 +776,17 @@ STATIC
 VOID
 LogCpuInfo(
   IN FDT_CLIENT_PROTOCOL *FdtClient,
-  IN BOOLEAN             VersionOverridden
+  IN UINT32              Count
   )
 {
-  EFI_STATUS Status;
-  INT32 Node;
-  UINT32 Count = 0;
   UINT32 PmuMHz;
   UINT32 FdtMaxMHz;
   UINT32 MaxMHz;
   UINT32 CurMHz;
   UINT64 Midr = 0;
-  UINT32 Implementer;
 
   asm volatile ("mrs %0, midr_el1" : "=r" (Midr));
-  Implementer = (UINT32)((Midr >> 24) & 0xFF);
-
-  Status = FdtClient->FindCompatibleNode (
-    FdtClient, "arm,armv8", &Node
-  );
-  while (!EFI_ERROR (Status)) {
-    Count ++;
-    Status = FdtClient->FindNextCompatibleNode (
-      FdtClient, "arm,armv8", Node, &Node
-    );
-  }
+  AsciiSPrint (mProcessorSerial, sizeof (mProcessorSerial), "%016llX", Midr);
 
   if (Count != 0) {
     DEBUG((DEBUG_INFO, "%a: Found %u CPU nodes\n", __func__, Count));
@@ -840,7 +797,7 @@ LogCpuInfo(
 
   FdtMaxMHz = GetMaxCpuFreqMHzFromFdt (FdtClient);
   PmuMHz    = EstimateCpuFrequencyMHz ();
-  MaxMHz    = (FdtMaxMHz != 0) ? FdtMaxMHz : ((PmuMHz != 0) ? PmuMHz : 3000);
+  MaxMHz    = (FdtMaxMHz != 0) ? FdtMaxMHz : ((PmuMHz != 0) ? PmuMHz : 3200);
   CurMHz    = (PmuMHz != 0) ? PmuMHz : MaxMHz;
   if (CurMHz > MaxMHz) {
     MaxMHz = CurMHz;
@@ -851,12 +808,10 @@ LogCpuInfo(
   mProcessorInfoType4.MaxSpeed     = (UINT16)MaxMHz;
   mProcessorInfoType4.CurrentSpeed = (UINT16)CurMHz;
 
-  DetectProcessorIdentity (VersionOverridden, Midr, MaxMHz);
-
-  // Dynamically size TYPE7 L1/L2 caches from detected vCPU count & core microarchitecture
+  // Match real Snapdragon X Oryon cache topology (L1 = 160 KB/core, L2 = 30 MB for 8-core / 42 MB for 10-12 core)
   if (Count != 0) {
-    UINT32 L1Kb = Count * ((Implementer == 0x51) ? 160 : 128);
-    UINT32 L2Kb = (Implementer == 0x51) ? 24576 : (Count * 1024);
+    UINT32 L1Kb = Count * 160;
+    UINT32 L2Kb = (Count <= 8) ? 30720 : 43008;
     mCacheL1Type7.MaximumCacheSize.Size  = (UINT16)L1Kb;
     mCacheL1Type7.InstalledSize.Size     = (UINT16)L1Kb;
     mCacheL1Type7.MaximumCacheSize2.Size = L1Kb;
@@ -867,17 +822,15 @@ LogCpuInfo(
     mCacheL2Type7.InstalledSize2.Size    = L2Kb;
   }
 
-  // TYPE7 Cache Information (L1/L2/L3) linked to TYPE4 Processor
+  // TYPE7 Cache Information (L1/L2) linked to TYPE4 Processor (Oryon has no separate L3)
   {
     EFI_SMBIOS_HANDLE L1Handle = 0xFFFF;
     EFI_SMBIOS_HANDLE L2Handle = 0xFFFF;
-    EFI_SMBIOS_HANDLE L3Handle = 0xFFFF;
     LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL1Type7, mCacheL1Strings, &L1Handle);
     LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL2Type7, mCacheL2Strings, &L2Handle);
-    LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mCacheL3Type7, mCacheL3Strings, &L3Handle);
     mProcessorInfoType4.L1CacheHandle = (UINT16)L1Handle;
     mProcessorInfoType4.L2CacheHandle = (UINT16)L2Handle;
-    mProcessorInfoType4.L3CacheHandle = (UINT16)L3Handle;
+    mProcessorInfoType4.L3CacheHandle = 0xFFFF;
   }
 
   CopyMem (&mProcessorInfoType4.ProcessorId, &Midr, sizeof (mProcessorInfoType4.ProcessorId));
@@ -940,65 +893,36 @@ LogMemoryInfo(
     );
   }
 
-  // TYPE17 Memory Device Information - update size from FDT then log
+  // TYPE17 Memory Device Information - report matching physical soldered LPDDR5X size
+  // (e.g. 8192 / 16384 / 32768 MB) and real laptop LPDDR5X-8448 part number, matching how
+  // retail Snapdragon X laptops reserve ~380-512 MB for TZ/DSP/GPU below nominal RAM size.
   if (TotalSize > 0) {
+    UINT64 NominalMB;
     TotalSizeInMB = RShiftU64(TotalSize, 20);
-    if (TotalSizeInMB >= 0x7FFF) {
-      // Size >= 32767 MB: use ExtendedSize field per SMBIOS spec
-      mMemDevInfoType17.Size = 0x7FFF;
-      mMemDevInfoType17.ExtendedSize = (UINT32)TotalSizeInMB;
+    if (TotalSizeInMB <= 8192) {
+      NominalMB = 8192;
+      AsciiStrCpyS (mMemManuf, sizeof (mMemManuf), "Micron");
+      AsciiStrCpyS (mMemPart, sizeof (mMemPart), "MT62F1G32D2DS-023 WT");
+    } else if (TotalSizeInMB <= 16384) {
+      NominalMB = 16384;
+      AsciiStrCpyS (mMemManuf, sizeof (mMemManuf), "Micron");
+      AsciiStrCpyS (mMemPart, sizeof (mMemPart), "MT62F2G32D4DS-023 WT");
     } else {
-      mMemDevInfoType17.Size = (UINT16)TotalSizeInMB;
+      NominalMB = 32768;
+      AsciiStrCpyS (mMemManuf, sizeof (mMemManuf), "SK Hynix");
+      AsciiStrCpyS (mMemPart, sizeof (mMemPart), "H58G66BK7BX067");
     }
-    mMemDevInfoType17.VolatileSize = TotalSize;
+    if (NominalMB >= 0x7FFF) {
+      mMemDevInfoType17.Size = 0x7FFF;
+      mMemDevInfoType17.ExtendedSize = (UINT32)NominalMB;
+    } else {
+      mMemDevInfoType17.Size = (UINT16)NominalMB;
+    }
+    mMemDevInfoType17.VolatileSize = LShiftU64(NominalMB, 20);
   }
   LogSmbiosData(
       (EFI_SMBIOS_TABLE_HEADER *)&mMemDevInfoType17, mMemDevInfoType17Strings,
       NULL);
-}
-
-/**
-  Override one of the static SMBIOS string buffers with a string property from the
-  FDT /chosen node, when the VMM provided one. The property is expected to be a
-  NUL-terminated devicetree string; the buffer keeps its built-in default otherwise.
-**/
-STATIC
-BOOLEAN
-OverrideFromChosenNode (
-  IN FDT_CLIENT_PROTOCOL *FdtClient,
-  IN CONST CHAR8         *PropertyName,
-  OUT CHAR8              *Buffer,
-  IN UINTN               BufferSize
-  )
-{
-  EFI_STATUS  Status;
-  INT32       Node;
-  CONST VOID  *Prop;
-  UINT32      PropSize;
-  UINTN       Len;
-
-  Status = FdtClient->GetOrInsertChosenNode (FdtClient, &Node);
-  if (EFI_ERROR (Status)) {
-    return FALSE;
-  }
-
-  Status = FdtClient->GetNodeProperty (FdtClient, Node, PropertyName, &Prop, &PropSize);
-  if (EFI_ERROR (Status) || (PropSize == 0)) {
-    return FALSE;
-  }
-
-  Len = AsciiStrnLenS ((CONST CHAR8 *)Prop, PropSize);
-  if (Len == 0) {
-    return FALSE;
-  }
-  if (Len >= BufferSize) {
-    Len = BufferSize - 1;
-  }
-
-  CopyMem (Buffer, Prop, Len);
-  Buffer[Len] = '\0';
-  DEBUG ((DEBUG_INFO, "%a: %a = \"%a\"\n", __func__, PropertyName, Buffer));
-  return TRUE;
 }
 
 EFI_STATUS
@@ -1011,7 +935,7 @@ SmbiosPlatformDriverEntryPoint(
   EFI_STATUS Status;
   EFI_SMBIOS_HANDLE SmbiosHandle;
   FDT_CLIENT_PROTOCOL *FdtClient;
-  BOOLEAN VersionOverridden;
+  UINT32 CpuCount;
 
   Status = gBS->LocateProtocol (
                   &gFdtClientProtocolGuid,
@@ -1020,12 +944,8 @@ SmbiosPlatformDriverEntryPoint(
                   );
   ASSERT_EFI_ERROR (Status);
 
-  // Keep processor-version override (real SoC name), but preserve authentic OEM
-  // product/manufacturer identity (LENOVO / ThinkPad T14s Gen 6) so the VMM cannot
-  // overwrite SMBIOS with generic strings.
-  VersionOverridden = OverrideFromChosenNode (
-      FdtClient, "droidvm,smbios-processor-version",
-      mProcessorVersion, sizeof (mProcessorVersion));
+  CpuCount = CountFdtCpus (FdtClient);
+  SelectPlatformSmbiosIdentity (CpuCount);
 
   // TYPE0 BIOS Information
   LogSmbiosData(
@@ -1058,7 +978,7 @@ SmbiosPlatformDriverEntryPoint(
   mMemArrMapInfoType19.MemoryArrayHandle = SmbiosHandle;
   mMemDevInfoType17.MemoryArrayHandle    = SmbiosHandle;
 
-  LogCpuInfo(FdtClient, VersionOverridden);
+  LogCpuInfo(FdtClient, CpuCount);
   LogMemoryInfo(FdtClient);
 
   // TYPE32 Boot Information
