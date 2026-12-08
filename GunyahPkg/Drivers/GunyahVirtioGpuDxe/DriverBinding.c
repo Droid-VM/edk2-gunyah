@@ -447,6 +447,30 @@ InitVgpuGop (
   }
 
   //
+  // Start a lightweight 10 Hz periodic flush timer so direct writes to the
+  // linear FrameBufferBase (e.g. by Windows winload.efi) are presented on
+  // the host VirtIo GPU scanout before ExitBootServices().
+  //
+  Status = gBS->CreateEvent (
+                  EVT_TIMER | EVT_NOTIFY_SIGNAL,
+                  TPL_CALLBACK,
+                  GopFlushTimerCallback,
+                  VgpuGop,
+                  &VgpuGop->FlushTimer
+                  );
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->SetTimer (
+                    VgpuGop->FlushTimer,
+                    TimerPeriodic,
+                    EFI_TIMER_PERIOD_MILLISECONDS (100)
+                    );
+    if (EFI_ERROR (Status)) {
+      gBS->CloseEvent (VgpuGop->FlushTimer);
+      VgpuGop->FlushTimer = NULL;
+    }
+  }
+
+  //
   // We're done.
   //
   gBS->RestoreTPL (OldTpl);
@@ -516,6 +540,12 @@ UninitVgpuGop (
   EFI_STATUS  Status;
 
   VgpuGop = ParentBus->Child;
+  if (VgpuGop->FlushTimer != NULL) {
+    gBS->SetTimer (VgpuGop->FlushTimer, TimerCancel, 0);
+    gBS->CloseEvent (VgpuGop->FlushTimer);
+    VgpuGop->FlushTimer = NULL;
+  }
+
   Status  = gBS->UninstallProtocolInterface (
                    VgpuGop->GopHandle,
                    &gEfiGraphicsOutputProtocolGuid,

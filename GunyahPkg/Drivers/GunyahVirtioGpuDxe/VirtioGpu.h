@@ -72,6 +72,12 @@ typedef struct {
   EFI_EVENT                   ExitBoot;
 
   //
+  // Set to TRUE in VirtioGpuExitBoot() so periodic flush timers do not touch
+  // the VirtIo device after ExitBootServices().
+  //
+  BOOLEAN                     ExitedBootServices;
+
+  //
   // Common running counter for all VirtIo GPU requests that ask for fencing.
   //
   UINT64                      FenceId;
@@ -167,6 +173,12 @@ struct VGPU_GOP_STRUCT {
   //
   UINT32                                  NativeXRes;
   UINT32                                  NativeYRes;
+
+  //
+  // Periodic timer that flushes direct linear-framebuffer writes (e.g. from
+  // Windows winload.efi) to the host VirtIo GPU scanout during Boot Services.
+  //
+  EFI_EVENT                               FlushTimer;
 };
 
 //
@@ -415,6 +427,13 @@ VOID
 ReleaseGopResources (
   IN OUT VGPU_GOP  *VgpuGop,
   IN     BOOLEAN   DisableHead
+  );
+
+VOID
+EFIAPI
+GopFlushTimerCallback (
+  IN EFI_EVENT  Event,
+  IN VOID       *Context
   );
 
 //
