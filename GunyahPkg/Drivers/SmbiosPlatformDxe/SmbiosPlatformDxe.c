@@ -335,7 +335,7 @@ SMBIOS_TABLE_TYPE16 mPhyMemArrayInfoType16 = {
                                     // MEMORY_ERROR_CORRECTION.
     0x2000000,                      // MaximumCapacity (32 GiB in KB);
     0xFFFE,                         // MemoryErrorInformationHandle;
-    1,                              // NumberOfMemoryDevices;
+    2,                              // NumberOfMemoryDevices (Dual-Channel LPDDR5X);
     0x00000000ULL,                  // ExtendedMaximumCapacity;
 };
 CHAR8 *mPhyMemArrayInfoType16Strings[] = {NULL};
@@ -418,9 +418,12 @@ SMBIOS_TABLE_TYPE17 mMemDevInfoType17 = {
     0                      // ExtendedConfiguredMemorySpeed
 };
 CHAR8 mMemManuf[32] = "Micron";
-CHAR8 mMemPart[32]  = "MT62F2G32D4DS-023 WT";
-CHAR8 *mMemDevInfoType17Strings[] = {
+CHAR8 mMemPart[32]  = "MT62F1G32D2DS-023 WT";
+CHAR8 *mMemDevInfoType17StringsA[] = {
     "Controller0-ChannelA", "BANK 0", mMemManuf, "00000000", "None", mMemPart, NULL
+};
+CHAR8 *mMemDevInfoType17StringsB[] = {
+    "Controller0-ChannelB", "BANK 1", mMemManuf, "00000000", "None", mMemPart, NULL
 };
 
 /***********************************************************************
@@ -433,7 +436,7 @@ SMBIOS_TABLE_TYPE19 mMemArrMapInfoType19 = {
     0xFFFFFFFF, // EndingAddress;
     0, // MemoryArrayHandle; // Should match SMBIOS_TABLE_TYPE16.Handle,
        // initialized at runtime, refer to PhyMemArrayInfoUpdateSmbiosType16()
-    1, // PartitionWidth;
+    2, // PartitionWidth (Dual-Channel);
     0, // ExtendedStartingAddress;  // not used
     0, // ExtendedEndingAddress;    // not used
 };
@@ -893,11 +896,12 @@ LogMemoryInfo(
     );
   }
 
-  // TYPE17 Memory Device Information - report matching physical soldered LPDDR5X size
-  // (e.g. 8192 / 16384 / 32768 MB) and real laptop LPDDR5X-8448 part number, matching how
-  // retail Snapdragon X laptops reserve ~380-512 MB for TZ/DSP/GPU below nominal RAM size.
+  // TYPE17 Memory Device Information - emit dual-channel soldered LPDDR5X-8448
+  // (2 equal channels: Controller0-ChannelA + Controller0-ChannelB) matching real
+  // Lenovo Snapdragon X laptops (e.g. 2x 4096 MB = 8 GB, 2x 8192 MB = 16 GB, 2x 16384 MB = 32 GB).
   if (TotalSize > 0) {
     UINT64 NominalMB;
+    UINT64 ChannelMB;
     TotalSizeInMB = RShiftU64(TotalSize, 20);
     if (TotalSizeInMB <= 8192) {
       NominalMB = 8192;
@@ -912,16 +916,21 @@ LogMemoryInfo(
       AsciiStrCpyS (mMemManuf, sizeof (mMemManuf), "SK Hynix");
       AsciiStrCpyS (mMemPart, sizeof (mMemPart), "H58G66BK7BX067");
     }
-    if (NominalMB >= 0x7FFF) {
+    ChannelMB = NominalMB / 2;
+    if (ChannelMB >= 0x7FFF) {
       mMemDevInfoType17.Size = 0x7FFF;
-      mMemDevInfoType17.ExtendedSize = (UINT32)NominalMB;
+      mMemDevInfoType17.ExtendedSize = (UINT32)ChannelMB;
     } else {
-      mMemDevInfoType17.Size = (UINT16)NominalMB;
+      mMemDevInfoType17.Size = (UINT16)ChannelMB;
+      mMemDevInfoType17.ExtendedSize = 0;
     }
-    mMemDevInfoType17.VolatileSize = LShiftU64(NominalMB, 20);
+    mMemDevInfoType17.VolatileSize = LShiftU64(ChannelMB, 20);
   }
   LogSmbiosData(
-      (EFI_SMBIOS_TABLE_HEADER *)&mMemDevInfoType17, mMemDevInfoType17Strings,
+      (EFI_SMBIOS_TABLE_HEADER *)&mMemDevInfoType17, mMemDevInfoType17StringsA,
+      NULL);
+  LogSmbiosData(
+      (EFI_SMBIOS_TABLE_HEADER *)&mMemDevInfoType17, mMemDevInfoType17StringsB,
       NULL);
 }
 
