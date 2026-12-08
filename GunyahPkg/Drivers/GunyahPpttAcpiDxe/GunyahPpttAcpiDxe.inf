@@ -1,0 +1,45 @@
+## @file
+# Gunyah ACPI 6.3 PPTT (Processor Properties Topology Table) generator
+#
+# Reads /cpus and /cpus/cpu-map from the FDT and installs an ACPI PPTT table
+# describing the physical package, shared L3 cache, big.LITTLE clusters, and
+# per-core L1I/L1D/L2 cache hierarchy for Windows 11 ARM64 heterogeneous
+# processor scheduling.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001A
+  BASE_NAME      = GunyahPpttAcpiDxe
+  FILE_GUID      = 7D4A3F18-92C6-4B8E-A513-6E2F09D8C471
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  ENTRY_POINT    = GunyahPpttAcpiDxeEntryPoint
+
+[Sources]
+  GunyahPpttAcpiDxe.c
+
+[Packages]
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  FdtLib
+  HobLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gFdtHobGuid
+
+[Protocols]
+  gEfiAcpiTableProtocolGuid
+
+[Depex]
+  gEfiAcpiTableProtocolGuid

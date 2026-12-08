@@ -348,6 +348,13 @@
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdCpuStackGuard|TRUE
 
+  # Retail OEM ACPI & UEFI System Table defaults (Lenovo ThinkPad T14s Gen 6)
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVendor|L"LENOVO"
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemId|"LENOVO"
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemTableId|0x202032344E2D5054
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultOemRevision|0x00001320
+  gEfiMdeModulePkgTokenSpaceGuid.PcdAcpiDefaultCreatorId|0x49504341
+
 [Components.common]
   #
   # Ramdisk support
@@ -366,3 +373,5 @@
   }
   GunyahPkg/Drivers/GunyahRestrictedDmaPoolAcpiDxe/GunyahRestrictedDmaPoolAcpiDxe.inf
   GunyahPkg/Drivers/GunyahPoolAcpiDxe/GunyahPoolAcpiDxe.inf
+  GunyahPkg/Drivers/GunyahBatteryAcpiDxe/GunyahBatteryAcpiDxe.inf
+  GunyahPkg/Drivers/GunyahPpttAcpiDxe/GunyahPpttAcpiDxe.inf

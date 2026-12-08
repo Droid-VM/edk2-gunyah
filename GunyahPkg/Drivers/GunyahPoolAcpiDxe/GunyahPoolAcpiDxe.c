@@ -51,11 +51,11 @@
 #include <Protocol/FdtClient.h>
 
 #define DROIDVM_POOL_COMPAT      "droidvm,pool"
-#define DROIDVM_POOL_SHARED_HID  "DRVM0001"
+#define DROIDVM_POOL_SHARED_HID  "QCOM0C51"
 
-#define SSDT_OEM_ID        "ARMLTD"
-#define SSDT_OEM_TABLE_ID  "DVMPOOL"
-#define SSDT_OEM_REVISION  1
+#define SSDT_OEM_ID        "LENOVO"
+#define SSDT_OEM_TABLE_ID  "TP-N42  "
+#define SSDT_OEM_REVISION  0x00001320
 
 //
 // A cap on how many pools one SSDT describes. Well above any plausible configuration --
@@ -410,7 +410,7 @@ AddPoolDevice (
   UnicodeSPrintAsciiFormat (
     Description,
     sizeof (Description),
-    "DroidVM pool: %a",
+    "Qualcomm Multimedia Subsystem (%a)",
     Pool->Name
     );
   Status = AmlCodeGenNameUnicodeString ("_STR", Description, DeviceNode, NULL);

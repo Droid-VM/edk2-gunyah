@@ -329,6 +329,32 @@ IsVirtioSerial (
   return IsVirtio (Handle, ReportText, VIRTIO_SUBSYSTEM_CONSOLE);
 }
 
+STATIC
+UINT16
+StealthQualcommPciDeviceId (
+  IN UINT16  VirtIoDeviceId
+  )
+{
+  switch (VirtIoDeviceId) {
+    case 1:  return 0x1107; // Net (FastConnect WCN7850)
+    case 2:  return 0x0306; // Block (PCIe Storage)
+    case 3:  return 0x040A; // Console
+    case 4:  return 0x050E; // Rng (Crypto/TRNG)
+    case 5:  return 0x0512; // Balloon
+    case 8:  return 0x0308; // Scsi
+    case 9:  return 0x040C; // P9
+    case 16: return 0x011A; // Gpu (Adreno)
+    case 18: return 0x0204; // Input (HID/Sensor Hub)
+    case 19: return 0x040E; // Vsock
+    case 25: return 0x0701; // Sound (Aqstic)
+    case 26: return 0x030C; // Fs
+    case 27: return 0x030E; // Pmem
+    case 48: return 0x0602; // Media (VPU)
+    case 60: return 0x0518; // Pvclock
+    default: return (UINT16)(0x0900 | (((VirtIoDeviceId * 7) + 3) & 0xFF));
+  }
+}
+
 /**
   This function checks if a handle corresponds to the Virtio Device ID given
   at the EFI_PCI_IO_PROTOCOL level.
@@ -348,6 +374,7 @@ IsVirtioPci (
   UINT16               DeviceId;
   UINT8                RevisionId;
   BOOLEAN              Virtio10;
+  BOOLEAN              IsStealthVendor;
   UINT16               SubsystemId;
 
   Status = gBS->HandleProtocol (
@@ -373,7 +400,8 @@ IsVirtioPci (
     goto PciError;
   }
 
-  if (VendorId != VIRTIO_VENDOR_ID) {
+  IsStealthVendor = (VendorId == 0x17CB);
+  if ((VendorId != VIRTIO_VENDOR_ID) && !IsStealthVendor) {
     return FALSE;
   }
 
@@ -409,11 +437,11 @@ IsVirtioPci (
   // SubsystemId will only play a sanity-check role. Otherwise, DeviceId can
   // only be sanity-checked, and SubsystemId will decide.
   //
-  if ((DeviceId == 0x1040 + VirtIoDeviceId) &&
-      (RevisionId >= 0x01))
+  if ((IsStealthVendor && (DeviceId == StealthQualcommPciDeviceId (VirtIoDeviceId)) && (RevisionId >= 0x01)) ||
+      (!IsStealthVendor && (DeviceId == 0x1040 + VirtIoDeviceId) && (RevisionId >= 0x01)))
   {
     Virtio10 = TRUE;
-  } else if ((DeviceId >= 0x1000) && (DeviceId <= 0x103F) && (RevisionId == 0x00)) {
+  } else if (!IsStealthVendor && (DeviceId >= 0x1000) && (DeviceId <= 0x103F) && (RevisionId == 0x00)) {
     Virtio10 = FALSE;
   } else {
     return FALSE;

@@ -1,0 +1,13 @@
+diff --git a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
+index 5509d3c2..8a4e91f1 100644
+--- a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
++++ b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
+@@ -22,7 +22,7 @@ DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ",
+       Name (_CID, "CID0000")                              // {template}
+ 
+       Method(_STA) {
+-        Return(0xF)
++        Return(0x0)
+       }
+ 
+       // Device-properties _DSD. Real PL011 platforms (e.g. Raspberry Pi UEFI)

@@ -1,0 +1,105 @@
+diff --git a/DynamicTablesPkg/Library/FdtHwInfoParserLib/Arm/Gic/ArmGicCParser.c b/DynamicTablesPkg/Library/FdtHwInfoParserLib/Arm/Gic/ArmGicCParser.c
+index 7e30f81..281b6c3 100644
+--- a/DynamicTablesPkg/Library/FdtHwInfoParserLib/Arm/Gic/ArmGicCParser.c
++++ b/DynamicTablesPkg/Library/FdtHwInfoParserLib/Arm/Gic/ArmGicCParser.c
+@@ -180,6 +180,14 @@ CpusNodeParser (
+   UINT32            Index;
+   CM_ARM_GICC_INFO  *GicCInfoBuffer;
+   UINT32            GicCInfoBufferSize;
++  UINT32            *CapValues;
++  CONST VOID        *CapProp;
++  INT32             CapLen;
++  UINT32            MinCap;
++  UINT32            MaxCap;
++  BOOLEAN           HasCap;
++  UINT8             TierPresent[3];
++  UINT8             TierMap[3];
+ 
+   if (NewGicCmObjDesc == NULL) {
+     ASSERT (0);
+@@ -214,6 +222,20 @@ CpusNodeParser (
+     return EFI_OUT_OF_RESOURCES;
+   }
+ 
++  CapValues = AllocateZeroPool (CpuNodeCount * sizeof (UINT32));
++  if (CapValues == NULL) {
++    ASSERT (0);
++    FreePool (GicCInfoBuffer);
++    return EFI_OUT_OF_RESOURCES;
++  }
++
++  MinCap         = MAX_UINT32;
++  MaxCap         = 0;
++  HasCap         = FALSE;
++  TierPresent[0] = 0;
++  TierPresent[1] = 0;
++  TierPresent[2] = 0;
++
+   CpuNode = CpusNode;
+   for (Index = 0; Index < CpuNodeCount; Index++) {
+     Status = FdtGetNextNamedNodeInBranch (Fdt, CpusNode, "cpu", &CpuNode);
+@@ -245,8 +267,56 @@ CpusNodeParser (
+       ASSERT (0);
+       goto exit_handler;
+     }
++
++    CapProp = FdtGetProp (Fdt, CpuNode, "capacity-dmips-mhz", &CapLen);
++    if ((CapProp != NULL) && (CapLen == sizeof (UINT32))) {
++      CapValues[Index] = Fdt32ToCpu (*(CONST UINT32 *)CapProp);
++      if (CapValues[Index] > 0) {
++        HasCap = TRUE;
++        if (CapValues[Index] < MinCap) {
++          MinCap = CapValues[Index];
++        }
++        if (CapValues[Index] > MaxCap) {
++          MaxCap = CapValues[Index];
++        }
++      }
++    }
+   } // for
+ 
++  //
++  // Populate ACPI 6.3 MADT GICC ProcessorPowerEfficiencyClass from FDT
++  // capacity-dmips-mhz so Windows 11 ARM64 Heterogeneous Scheduling recognizes
++  // E-cores (class 0), P-cores (class 1), and Prime cores (class 2).
++  // Lower values indicate higher power efficiency per ACPI 6.3 s5.2.12.14.
++  //
++  if (HasCap && (MaxCap > MinCap)) {
++    UINT8  NextClass;
++    UINT8  Tier;
++
++    for (Index = 0; Index < CpuNodeCount; Index++) {
++      UINT32  Cap = (CapValues[Index] > 0) ? CapValues[Index] : MaxCap;
++      if ((Cap * 100ULL) < ((UINT64)MaxCap * 65ULL)) {
++        Tier = 0;
++      } else if ((Cap * 100ULL) < ((UINT64)MaxCap * 96ULL)) {
++        Tier = 1;
++      } else {
++        Tier = 2;
++      }
++      TierPresent[Tier] = 1;
++      GicCInfoBuffer[Index].ProcessorPowerEfficiencyClass = Tier;
++    }
++
++    NextClass = 0;
++    for (Tier = 0; Tier < 3; Tier++) {
++      TierMap[Tier] = TierPresent[Tier] ? NextClass++ : 0;
++    }
++
++    for (Index = 0; Index < CpuNodeCount; Index++) {
++      Tier = GicCInfoBuffer[Index].ProcessorPowerEfficiencyClass;
++      GicCInfoBuffer[Index].ProcessorPowerEfficiencyClass = TierMap[Tier];
++    }
++  }
++
+   Status = CreateCmObjDesc (
+              CREATE_CM_ARM_OBJECT_ID (EArmObjGicCInfo),
+              CpuNodeCount,
+@@ -257,6 +327,7 @@ CpusNodeParser (
+   ASSERT_EFI_ERROR (Status);
+ 
+ exit_handler:
++  FreePool (CapValues);
+   FreePool (GicCInfoBuffer);
+   return Status;
+ }
