@@ -1,0 +1,40 @@
+## @file
+# TPM 2.0 CRB ACPI table and MSFT0101 SSDT generator
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = GunyahTpm2AcpiDxe
+  FILE_GUID      = 4B9E3F12-7A1C-4E8B-9D34-62F501C8A743
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  ENTRY_POINT    = GunyahTpm2AcpiDxeEntryPoint
+
+[Sources]
+  GunyahTpm2AcpiDxe.c
+  Tpm2SsdtTemplate.asl
+
+[Packages]
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  DynamicTablesPkg/DynamicTablesPkg.dec
+
+[LibraryClasses]
+  AmlLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gFdtClientProtocolGuid
+  gEfiAcpiTableProtocolGuid
+
+[Depex]
+  gFdtClientProtocolGuid AND
+  gEfiAcpiTableProtocolGuid
