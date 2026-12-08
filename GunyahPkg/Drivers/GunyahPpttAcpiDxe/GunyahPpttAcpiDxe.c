@@ -27,7 +27,7 @@
 #define CLUSTER_UNASSIGNED 0xFFFFFFFFU
 
 #define PPTT_OEM_ID        "LENOVO"
-#define PPTT_OEM_TABLE_ID  "TP-N42  "
+#define PPTT_OEM_TABLE_ID  "CB-01   "
 #define PPTT_OEM_REVISION  0x00001320U
 
 // Match ARM_CORE_AFF3 from ArmLib / ArmGicCParser.c (bits [39:32]).

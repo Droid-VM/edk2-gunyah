@@ -2,7 +2,7 @@ diff --git a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPo
 index 5509d3c2..8a4e91f1 100644
 --- a/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
 +++ b/DynamicTablesPkg/Library/Common/SsdtSerialPortFixupLib/SsdtSerialPortTemplate.asl
-@@ -22,7 +22,7 @@ DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ",
+@@ -22,7 +22,7 @@ DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "CB-01   ",
        Name (_CID, "CID0000")                              // {template}
  
        Method(_STA) {

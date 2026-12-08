@@ -12,7 +12,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ", 0x00001320)
+DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "LENOVO", "CB-01   ", 0x00001320)
 {
   Scope (\_SB)
   {

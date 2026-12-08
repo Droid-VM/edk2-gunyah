@@ -7,7 +7,7 @@ index dd8d9eb..e8ee5c2 100644
  **/
  
 -DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "ARMLTD", "ARM-KVMT", 1) {
-+DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "LENOVO", "TP-N42  ", 0x00001320) {
++DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "LENOVO", "CB-01   ", 0x00001320) {
    Scope (_SB) {
      //
      // Most ACPI tables for Kvmtool firmware are
@@ -46,7 +46,7 @@ index ef0ab9a..f916780 100644
  **/
  
 -DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "ARMLTD", "SERIAL", 1) {
-+DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "TP-N42  ", 0x00001320) {
++DefinitionBlock ("SsdtSerialPortTemplate.aml", "SSDT", 2, "LENOVO", "CB-01   ", 0x00001320) {
    Scope (_SB) {
      // UART PL011
      Device (COM0) {                                       // {template}

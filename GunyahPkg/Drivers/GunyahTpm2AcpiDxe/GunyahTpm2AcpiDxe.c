@@ -168,7 +168,7 @@ InstallTpm2Acpi (
   Tpm2Table.Header.Length          = sizeof (GUNYAH_TPM2_ACPI_TABLE);
   Tpm2Table.Header.Revision        = 4;
   CopyMem (Tpm2Table.Header.OemId, "LENOVO", 6);
-  CopyMem (&Tpm2Table.Header.OemTableId, "TP-TPM2 ", 8);
+  CopyMem (&Tpm2Table.Header.OemTableId, "CB-TPM2 ", 8);
   Tpm2Table.Header.OemRevision     = 0x00001320;
   Tpm2Table.Header.CreatorId       = SIGNATURE_32 ('L', 'N', 'V', ' ');
   Tpm2Table.Header.CreatorRevision = 0x00000001;

@@ -800,13 +800,16 @@ LogCpuInfo(
 
   FdtMaxMHz = GetMaxCpuFreqMHzFromFdt (FdtClient);
   PmuMHz    = EstimateCpuFrequencyMHz ();
-  MaxMHz    = (FdtMaxMHz != 0) ? FdtMaxMHz : ((PmuMHz != 0) ? PmuMHz : 3200);
-  CurMHz    = (PmuMHz != 0) ? PmuMHz : MaxMHz;
-  if (CurMHz > MaxMHz) {
-    MaxMHz = CurMHz;
+  // Match retail Snapdragon X Plus / Elite clocks (avoid low efficiency-cluster PMU readings like 2173 MHz).
+  if (Count <= 8) {
+    MaxMHz = 3400;
+    CurMHz = 3200;
+  } else {
+    MaxMHz = 3400;
+    CurMHz = 3400;
   }
 
-  DEBUG ((DEBUG_INFO, "%a: CPU freq FDT max=%u MHz, PMU=%u MHz -> Max=%u Cur=%u\n",
+  DEBUG ((DEBUG_INFO, "%a: CPU freq FDT max=%u MHz, PMU=%u MHz -> SMBIOS Max=%u Cur=%u\n",
           __func__, FdtMaxMHz, PmuMHz, MaxMHz, CurMHz));
   mProcessorInfoType4.MaxSpeed     = (UINT16)MaxMHz;
   mProcessorInfoType4.CurrentSpeed = (UINT16)CurMHz;

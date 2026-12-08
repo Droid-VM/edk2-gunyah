@@ -54,7 +54,7 @@
 #define DROIDVM_POOL_SHARED_HID  "QCOM0C51"
 
 #define SSDT_OEM_ID        "LENOVO"
-#define SSDT_OEM_TABLE_ID  "TP-N42  "
+#define SSDT_OEM_TABLE_ID  "CB-01   "
 #define SSDT_OEM_REVISION  0x00001320
 
 //

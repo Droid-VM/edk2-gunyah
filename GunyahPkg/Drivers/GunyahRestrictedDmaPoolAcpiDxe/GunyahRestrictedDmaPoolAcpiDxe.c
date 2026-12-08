@@ -22,7 +22,7 @@
 
 #define GUNYAH_RESTRICTED_DMA_POOL_COMPAT  "restricted-dma-pool"
 #define SSDT_OEM_ID                        "LENOVO"
-#define SSDT_OEM_TABLE_ID                  "TP-N42  "
+#define SSDT_OEM_TABLE_ID                  "CB-01   "
 #define SSDT_OEM_REVISION                  0x00001320
 
 STATIC

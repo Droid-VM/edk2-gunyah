@@ -11,7 +11,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
-DefinitionBlock ("Tpm2SsdtTemplate.aml", "SSDT", 2, "LENOVO", "TP-TPM2 ", 0x00001320)
+DefinitionBlock ("Tpm2SsdtTemplate.aml", "SSDT", 2, "LENOVO", "CB-TPM2 ", 0x00001320)
 {
   Scope (\_SB)
   {
