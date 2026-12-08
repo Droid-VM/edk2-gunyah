@@ -10,7 +10,6 @@
 
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
-#include <Library/UefiBootServicesTableLib.h>
 
 #include "VirtioGpu.h"
 
@@ -138,10 +137,6 @@ ReleaseGopResources (
   }
 
   VgpuGop->ResourceId = 0;
-  if (DisableHead) {
-    VgpuGop->GopMode.FrameBufferBase = 0;
-    VgpuGop->GopMode.FrameBufferSize = 0;
-  }
 }
 
 //
@@ -256,11 +251,7 @@ GopInitialize (
   // Set up the Gop -> GopMode -> GopModeInfo pointer chain, and the other
   // (nonzero) constant fields.
   //
-  // Expose the guest-side B8G8R8X8 backing store as a linear framebuffer
-  // (PixelBlueGreenRedReserved8BitPerColor) so OS loaders that require a
-  // direct linear GOP framebuffer (such as Windows ARM64 winload.efi) can boot
-  // cleanly without simplefb, while Blt() and the periodic flush timer push
-  // updates to the host scanout.
+  // No direct framebuffer access is supported, only Blt() is.
   //
   VgpuGop->Gop.Mode = &VgpuGop->GopMode;
 
@@ -268,7 +259,7 @@ GopInitialize (
   VgpuGop->GopMode.Info       = &VgpuGop->GopModeInfo;
   VgpuGop->GopMode.SizeOfInfo = sizeof VgpuGop->GopModeInfo;
 
-  VgpuGop->GopModeInfo.PixelFormat = PixelBlueGreenRedReserved8BitPerColor;
+  VgpuGop->GopModeInfo.PixelFormat = PixelBltOnly;
 
   //
   // query host for display resolution
@@ -279,7 +270,7 @@ GopInitialize (
     return;
   }
 
-  if (PcdGet8 (PcdVideoResolutionSource) != 1) {
+  if (PcdGet8 (PcdVideoResolutionSource) == 0) {
     Status = PcdSet32S (PcdVideoHorizontalResolution, XRes);
     ASSERT_RETURN_ERROR (Status);
     Status = PcdSet32S (PcdSetupVideoHorizontalResolution, XRes);
@@ -343,7 +334,7 @@ GopQueryMode (
     GopModeInfo->VerticalResolution   = VgpuGop->NativeYRes;
   }
 
-  GopModeInfo->PixelFormat       = PixelBlueGreenRedReserved8BitPerColor;
+  GopModeInfo->PixelFormat       = PixelBltOnly;
   GopModeInfo->PixelsPerScanLine = GopModeInfo->HorizontalResolution;
 
   *SizeOfInfo = sizeof *GopModeInfo;
@@ -371,9 +362,6 @@ GopSetMode (
 
   EFI_STATUS  Status;
   EFI_STATUS  Status2;
-  EFI_TPL     OldTpl;
-
-  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
 
   if (!This->Mode) {
     // SetMode() call in InitVgpuGop() triggers this.
@@ -382,7 +370,6 @@ GopSetMode (
 
   Status = GopQueryMode (This, ModeNumber, &SizeOfInfo, &GopModeInfo);
   if (Status != EFI_SUCCESS) {
-    gBS->RestoreTPL (OldTpl);
     return Status;
   }
 
@@ -419,8 +406,6 @@ GopSetMode (
              GopModeInfo->VerticalResolution    // Height
              );
   if (EFI_ERROR (Status)) {
-    FreePool (GopModeInfo);
-    gBS->RestoreTPL (OldTpl);
     return Status;
   }
 
@@ -531,12 +516,9 @@ GopSetMode (
   //
   // Populate Mode and ModeInfo (mutable fields only).
   //
-  VgpuGop->GopMode.Mode            = ModeNumber;
-  VgpuGop->GopMode.FrameBufferBase = (EFI_PHYSICAL_ADDRESS)(UINTN)NewBackingStore;
-  VgpuGop->GopMode.FrameBufferSize = EFI_PAGES_TO_SIZE (NewNumberOfPages);
+  VgpuGop->GopMode.Mode = ModeNumber;
   CopyMem (&VgpuGop->GopModeInfo, GopModeInfo, sizeof VgpuGop->GopModeInfo);
   FreePool (GopModeInfo);
-  gBS->RestoreTPL (OldTpl);
   return EFI_SUCCESS;
 
 DetachBackingStore:
@@ -562,7 +544,6 @@ DestroyHostResource:
   }
 
   FreePool (GopModeInfo);
-  gBS->RestoreTPL (OldTpl);
   return Status;
 }
 
@@ -589,7 +570,6 @@ GopBlt (
   UINTN       Y;
   UINTN       ResourceOffset;
   EFI_STATUS  Status;
-  EFI_TPL     OldTpl;
 
   VgpuGop           = VGPU_GOP_FROM_GOP (This);
   CurrentHorizontal = VgpuGop->GopModeInfo.HorizontalResolution;
@@ -652,12 +632,6 @@ GopBlt (
   }
 
   //
-  // Serialize BackingStore + VirtIo control-queue access against the periodic
-  // framebuffer flush timer.
-  //
-  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
-
-  //
   // Render the request. For requests that do not modify the display, there
   // won't be further steps.
   //
@@ -698,8 +672,7 @@ GopBlt (
           );
       }
 
-      Status = EFI_SUCCESS;
-      goto Done;
+      return EFI_SUCCESS;
 
     case EfiBltBufferToVideo:
       //
@@ -759,8 +732,7 @@ GopBlt (
       break;
 
     default:
-      Status = EFI_INVALID_PARAMETER;
-      goto Done;
+      return EFI_INVALID_PARAMETER;
   }
 
   //
@@ -779,7 +751,7 @@ GopBlt (
              VgpuGop->ResourceId   // ResourceId
              );
   if (EFI_ERROR (Status)) {
-    goto Done;
+    return Status;
   }
 
   //
@@ -793,58 +765,7 @@ GopBlt (
              (UINT32)Height,       // Height
              VgpuGop->ResourceId   // ResourceId
              );
-
-Done:
-  gBS->RestoreTPL (OldTpl);
   return Status;
-}
-
-VOID
-EFIAPI
-GopFlushTimerCallback (
-  IN EFI_EVENT  Event,
-  IN VOID       *Context
-  )
-{
-  VGPU_GOP  *VgpuGop;
-  UINT32    Width;
-  UINT32    Height;
-
-  VgpuGop = (VGPU_GOP *)Context;
-  if ((VgpuGop == NULL) ||
-      (VgpuGop->ParentBus == NULL) ||
-      VgpuGop->ParentBus->ExitedBootServices ||
-      (VgpuGop->ResourceId == 0) ||
-      (VgpuGop->BackingStore == NULL))
-  {
-    return;
-  }
-
-  Width  = VgpuGop->GopModeInfo.HorizontalResolution;
-  Height = VgpuGop->GopModeInfo.VerticalResolution;
-  if ((Width == 0) || (Height == 0)) {
-    return;
-  }
-
-  if (!EFI_ERROR (VirtioGpuTransferToHost2d (
-                    VgpuGop->ParentBus,
-                    0,
-                    0,
-                    Width,
-                    Height,
-                    0,
-                    VgpuGop->ResourceId
-                    )))
-  {
-    VirtioGpuResourceFlush (
-      VgpuGop->ParentBus,
-      0,
-      0,
-      Width,
-      Height,
-      VgpuGop->ResourceId
-      );
-  }
 }
 
 //

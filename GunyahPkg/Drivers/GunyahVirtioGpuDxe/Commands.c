@@ -9,7 +9,6 @@
 
 **/
 
-#include <Library/UefiBootServicesTableLib.h>
 #include <Library/VirtioLib.h>
 
 #include "VirtioGpu.h"
@@ -256,27 +255,17 @@ VirtioGpuAllocateZeroAndMapBackingStore (
   OUT VOID                  **Mapping
   )
 {
-  EFI_STATUS            Status;
-  EFI_PHYSICAL_ADDRESS  HostPhysAddr;
-  VOID                  *NewHostAddress;
+  EFI_STATUS  Status;
+  VOID        *NewHostAddress;
 
-  //
-  // Allocate as EfiReservedMemoryType so the backing store can be exposed as a
-  // linear GOP FrameBufferBase across ExitBootServices() without the OS
-  // (e.g. Windows winload.efi / ntoskrnl BasicDisplay.sys) reclaiming it as
-  // usable RAM while still booting into the WDDM GPU driver.
-  //
-  Status = gBS->AllocatePages (
-                  AllocateAnyPages,
-                  EfiReservedMemoryType,
-                  NumberOfPages,
-                  &HostPhysAddr
-                  );
+  Status = VgpuDev->VirtIo->AllocateSharedPages (
+                              VgpuDev->VirtIo,
+                              NumberOfPages,
+                              &NewHostAddress
+                              );
   if (EFI_ERROR (Status)) {
     return Status;
   }
-
-  NewHostAddress = (VOID *)(UINTN)HostPhysAddr;
 
   //
   // Avoid exposing stale data to the device even temporarily: zero the area
@@ -293,14 +282,18 @@ VirtioGpuAllocateZeroAndMapBackingStore (
              Mapping                               // Mapping
              );
   if (EFI_ERROR (Status)) {
-    goto FreeReservedPages;
+    goto FreeSharedPages;
   }
 
   *HostAddress = NewHostAddress;
   return EFI_SUCCESS;
 
-FreeReservedPages:
-  gBS->FreePages (HostPhysAddr, NumberOfPages);
+FreeSharedPages:
+  VgpuDev->VirtIo->FreeSharedPages (
+                     VgpuDev->VirtIo,
+                     NumberOfPages,
+                     NewHostAddress
+                     );
   return Status;
 }
 
@@ -338,10 +331,11 @@ VirtioGpuUnmapAndFreeBackingStore (
                      VgpuDev->VirtIo,
                      Mapping
                      );
-  gBS->FreePages (
-         (EFI_PHYSICAL_ADDRESS)(UINTN)HostAddress,
-         NumberOfPages
-         );
+  VgpuDev->VirtIo->FreeSharedPages (
+                     VgpuDev->VirtIo,
+                     NumberOfPages,
+                     HostAddress
+                     );
 }
 
 /**
@@ -367,8 +361,7 @@ VirtioGpuExitBoot (
   VGPU_DEV  *VgpuDev;
 
   DEBUG ((DEBUG_VERBOSE, "%a: Context=0x%p\n", __func__, Context));
-  VgpuDev                     = Context;
-  VgpuDev->ExitedBootServices = TRUE;
+  VgpuDev = Context;
   VgpuDev->VirtIo->SetDeviceStatus (VgpuDev->VirtIo, 0);
 }
 
