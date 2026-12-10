@@ -1,0 +1,49 @@
+## @file
+# Gunyah ACPI 6.3 CPPC v3 (_CPC + _PSD) SSDT generator
+#
+# Probes crosvm --virt-cpufreq-upstream ("qemu,virtual-cpufreq") MMIO and
+# publishes per-CPU _CPC (Revision 3) + _PSD objects under \_SB.C000..C00N so
+# Windows-on-ARM natively scales host core frequencies via uclamp and displays
+# live hardware-backed CPU speeds in Task Manager.
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001A
+  BASE_NAME      = GunyahCppcAcpiDxe
+  FILE_GUID      = 4B9E2D71-6A3C-4F85-9C12-8E5A7B3D0F42
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  ENTRY_POINT    = GunyahCppcAcpiDxeEntryPoint
+
+[Sources]
+  GunyahCppcAcpiDxe.c
+
+[Packages]
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  FdtLib
+  HobLib
+  IoLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Guids]
+  gEfiEventReadyToBootGuid
+  gFdtHobGuid
+
+[Protocols]
+  gEfiAcpiSdtProtocolGuid
+  gEfiAcpiTableProtocolGuid
+
+[Depex]
+  gEfiAcpiTableProtocolGuid
