@@ -197,3 +197,4 @@ READ_LOCK_STATUS   = TRUE
   INF MdeModulePkg/Universal/Disk/RamDiskDxe/RamDiskDxe.inf
 
   INF GunyahPkg/Drivers/GunyahPlatformDxe/GunyahPlatformDxe.inf
+  INF GunyahPkg/Drivers/GunyahTpm2AcpiDxe/GunyahTpm2AcpiDxe.inf
