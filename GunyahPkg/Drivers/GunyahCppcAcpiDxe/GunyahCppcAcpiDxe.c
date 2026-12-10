@@ -24,6 +24,7 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
+#include <Protocol/AcpiSystemDescriptionTable.h>
 #include <Protocol/AcpiTable.h>
 
 #define MAX_CPPC_CPUS                64
@@ -47,11 +48,14 @@ typedef struct {
 } AML_BUF;
 
 typedef struct {
-  UINT32  MinKHz;
-  UINT32  MaxKHz;
-  UINT32  DomainId;
-  UINT32  DomainCount;
-  UINT64  MmioBase;
+  UINT32   MinKHz;
+  UINT32   MaxKHz;
+  UINT32   DomainId;
+  UINT32   DomainCount;
+  UINT64   MmioBase;
+  BOOLEAN  UseNestedScope;
+  UINT32   ClusterIdx;
+  UINT32   LocalCpuIdx;
 } CPPC_CPU_INFO;
 
 STATIC BOOLEAN  mCppcInstalled = FALSE;
@@ -317,19 +321,45 @@ BuildCpuScopeAml (
     goto Cleanup;
   }
 
-  // ScopeBody = NameString (\_SB_.C00X) + Name(_CPC, Package(23)) + Name(_PSD, Package(1))
-  NameStr[0] = 0x5C; // RootChar '\'
-  NameStr[1] = 0x2E; // DualNamePrefix
-  NameStr[2] = '_';
-  NameStr[3] = 'S';
-  NameStr[4] = 'B';
-  NameStr[5] = '_';
-  NameStr[6] = 'C';
-  NameStr[7] = HexDigit (CpuIdx >> 8);
-  NameStr[8] = HexDigit (CpuIdx >> 4);
-  NameStr[9] = HexDigit (CpuIdx);
+  // ScopeBody = NameString + Name(_CPC, Package(23)) + Name(_PSD, Package(1))
+  if (Info->UseNestedScope) {
+    // Nested topology (PR #6 DynamicTablesPkg): \_SB_.C000.C00<cluster>.C00<local_cpu>
+    UINT8  NestedNameStr[19];
 
-  Status = AmlAppendBytes (&ScopeBody, NameStr, sizeof (NameStr));
+    NestedNameStr[0]  = 0x5C; // RootChar '\'
+    NestedNameStr[1]  = 0x2F; // MultiNamePrefix
+    NestedNameStr[2]  = 0x04; // 4 NameSegs
+    NestedNameStr[3]  = '_';
+    NestedNameStr[4]  = 'S';
+    NestedNameStr[5]  = 'B';
+    NestedNameStr[6]  = '_';
+    NestedNameStr[7]  = 'C';
+    NestedNameStr[8]  = '0';
+    NestedNameStr[9]  = '0';
+    NestedNameStr[10] = '0';
+    NestedNameStr[11] = 'C';
+    NestedNameStr[12] = HexDigit (Info->ClusterIdx >> 8);
+    NestedNameStr[13] = HexDigit (Info->ClusterIdx >> 4);
+    NestedNameStr[14] = HexDigit (Info->ClusterIdx);
+    NestedNameStr[15] = 'C';
+    NestedNameStr[16] = HexDigit (Info->LocalCpuIdx >> 8);
+    NestedNameStr[17] = HexDigit (Info->LocalCpuIdx >> 4);
+    NestedNameStr[18] = HexDigit (Info->LocalCpuIdx);
+    Status = AmlAppendBytes (&ScopeBody, NestedNameStr, sizeof (NestedNameStr));
+  } else {
+    // Flat topology: \_SB_.C00<CpuIdx>
+    NameStr[0] = 0x5C; // RootChar '\'
+    NameStr[1] = 0x2E; // DualNamePrefix
+    NameStr[2] = '_';
+    NameStr[3] = 'S';
+    NameStr[4] = 'B';
+    NameStr[5] = '_';
+    NameStr[6] = 'C';
+    NameStr[7] = HexDigit (CpuIdx >> 8);
+    NameStr[8] = HexDigit (CpuIdx >> 4);
+    NameStr[9] = HexDigit (CpuIdx);
+    Status = AmlAppendBytes (&ScopeBody, NameStr, sizeof (NameStr));
+  }
 
   // Name (_CPC, Package (23) { ... })
   if (!EFI_ERROR (Status)) Status = AmlAppendByte (&ScopeBody, 0x08); // NameOp
@@ -361,6 +391,141 @@ Cleanup:
 }
 
 STATIC
+BOOLEAN
+HasPpttAcpiTable (
+  VOID
+  )
+{
+  EFI_ACPI_SDT_PROTOCOL  *AcpiSdt;
+  EFI_STATUS             Status;
+  UINTN                  Index;
+  EFI_ACPI_SDT_HEADER    *Table;
+  EFI_ACPI_TABLE_VERSION Version;
+  UINTN                  TableKey;
+
+  Status = gBS->LocateProtocol (&gEfiAcpiSdtProtocolGuid, NULL, (VOID **)&AcpiSdt);
+  if (EFI_ERROR (Status) || (AcpiSdt == NULL)) {
+    return FALSE;
+  }
+
+  for (Index = 0; ; Index++) {
+    Status = AcpiSdt->GetAcpiTable (Index, &Table, &Version, &TableKey);
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+    if ((Table != NULL) &&
+        (Table->Signature == EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE))
+    {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+STATIC
+VOID
+ResolveNestedCpuScopes (
+  IN     VOID           *Fdt,
+  IN     UINT32         NumCpus,
+  IN OUT CPPC_CPU_INFO  *Cpus
+  )
+{
+  INT32        CpusNode;
+  INT32        CpuMapNode;
+  INT32        SubNode;
+  INT32        ClusterNode;
+  INT32        CoreNode;
+  UINT32       CpuPhandles[MAX_CPPC_CPUS];
+  BOOLEAN      Assigned[MAX_CPPC_CPUS];
+  UINT32       FoundCpus;
+  UINT32       ClusterIdx;
+  UINT32       Idx;
+  CONST VOID   *Prop;
+  INT32        PropLen;
+
+  if (!HasPpttAcpiTable ()) {
+    return;
+  }
+
+  CpusNode = FdtPathOffset (Fdt, "/cpus");
+  if (CpusNode < 0) {
+    return;
+  }
+
+  CpuMapNode = FdtSubnodeOffset (Fdt, CpusNode, "cpu-map");
+  if (CpuMapNode < 0) {
+    return;
+  }
+
+  ZeroMem (CpuPhandles, sizeof (CpuPhandles));
+  ZeroMem (Assigned, sizeof (Assigned));
+  FoundCpus = 0;
+
+  for (SubNode = FdtFirstSubnode (Fdt, CpusNode);
+       (SubNode >= 0) && (FoundCpus < NumCpus);
+       SubNode = FdtNextSubnode (Fdt, SubNode))
+  {
+    Prop = FdtGetProp (Fdt, SubNode, "device_type", &PropLen);
+    if ((Prop == NULL) || (PropLen < 4) || (AsciiStrCmp ((CONST CHAR8 *)Prop, "cpu") != 0)) {
+      continue;
+    }
+    Prop = FdtGetProp (Fdt, SubNode, "phandle", &PropLen);
+    if ((Prop != NULL) && (PropLen == (INT32)sizeof (UINT32))) {
+      CpuPhandles[FoundCpus] = Fdt32ToCpu (ReadUnaligned32 ((CONST UINT32 *)Prop));
+    }
+    FoundCpus++;
+  }
+
+  if (FoundCpus != NumCpus) {
+    return;
+  }
+
+  // Match KvmtoolCfgMgrDxe CpuMapParser + SsdtCpuTopologyGenerator CreateAmlCpuTopologyTree:
+  // Package (C000) -> Cluster (C000, C001, ...) -> Core (local C000, C001, ... per cluster).
+  ClusterIdx = 0;
+  for (ClusterNode = FdtFirstSubnode (Fdt, CpuMapNode);
+       ClusterNode >= 0;
+       ClusterNode = FdtNextSubnode (Fdt, ClusterNode))
+  {
+    UINT32  LocalIdx = 0;
+
+    for (CoreNode = FdtFirstSubnode (Fdt, ClusterNode);
+         CoreNode >= 0;
+         CoreNode = FdtNextSubnode (Fdt, CoreNode))
+    {
+      UINT32  TargetPhandle;
+
+      Prop = FdtGetProp (Fdt, CoreNode, "cpu", &PropLen);
+      if ((Prop == NULL) || (PropLen != (INT32)sizeof (UINT32))) {
+        return;
+      }
+      TargetPhandle = Fdt32ToCpu (ReadUnaligned32 ((CONST UINT32 *)Prop));
+      for (Idx = 0; Idx < NumCpus; Idx++) {
+        if ((CpuPhandles[Idx] != 0) && (CpuPhandles[Idx] == TargetPhandle)) {
+          Cpus[Idx].ClusterIdx  = ClusterIdx;
+          Cpus[Idx].LocalCpuIdx = LocalIdx;
+          Assigned[Idx]         = TRUE;
+          LocalIdx++;
+          break;
+        }
+      }
+    }
+    ClusterIdx++;
+  }
+
+  for (Idx = 0; Idx < NumCpus; Idx++) {
+    if (!Assigned[Idx]) {
+      return;
+    }
+  }
+
+  for (Idx = 0; Idx < NumCpus; Idx++) {
+    Cpus[Idx].UseNestedScope = TRUE;
+  }
+}
+
+STATIC
 EFI_STATUS
 InstallCppcSsdt (
   VOID
@@ -371,7 +536,7 @@ InstallCppcSsdt (
   VOID                         *Fdt;
   INT32                        VcfNode;
   CONST CHAR8                  *Compat;
-  CONST UINT64                 *Reg;
+  CONST UINT8                  *RegBytes;
   INT32                        Len;
   UINT64                       Base;
   UINT64                       Size;
@@ -406,13 +571,13 @@ InstallCppcSsdt (
     return EFI_NOT_FOUND;
   }
 
-  Reg = FdtGetProp (Fdt, VcfNode, "reg", &Len);
-  if ((Reg == NULL) || (Len < 16)) {
+  RegBytes = FdtGetProp (Fdt, VcfNode, "reg", &Len);
+  if ((RegBytes == NULL) || (Len < 16)) {
     return EFI_NOT_FOUND;
   }
 
-  Base    = Fdt64ToCpu (Reg[0]);
-  Size    = Fdt64ToCpu (Reg[1]);
+  Base    = Fdt64ToCpu (ReadUnaligned64 ((CONST UINT64 *)RegBytes));
+  Size    = Fdt64ToCpu (ReadUnaligned64 ((CONST UINT64 *)(RegBytes + sizeof (UINT64))));
   NumCpus = (UINT32)(Size / VCPUFREQ_STRIDE);
   if (NumCpus == 0) {
     return EFI_NOT_FOUND;
@@ -454,6 +619,10 @@ InstallCppcSsdt (
     }
     Cpus[Idx].DomainCount = (Cnt > 0) ? Cnt : 1;
   }
+
+  // Detect whether SsdtCpuTopologyGenerator emitted nested Package/Cluster CPU
+  // scopes (via PR #6 PPTT + /cpus/cpu-map) or flat \_SB.C000..C00N scopes.
+  ResolveNestedCpuScopes (Fdt, NumCpus, Cpus);
 
   ZeroMem (&AmlBody, sizeof (AmlBody));
   for (Idx = 0; Idx < NumCpus; Idx++) {

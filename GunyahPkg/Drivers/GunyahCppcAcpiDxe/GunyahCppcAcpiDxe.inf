@@ -42,6 +42,7 @@
   gFdtHobGuid
 
 [Protocols]
+  gEfiAcpiSdtProtocolGuid
   gEfiAcpiTableProtocolGuid
 
 [Depex]
