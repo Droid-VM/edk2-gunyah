@@ -63,6 +63,18 @@ BuildReservedMemoryHob (
   FdtForEachSubnode (SubNode, FdtBase, RsvdNode) {
     EFI_PHYSICAL_ADDRESS  Base;
     UINT64                Size;
+    CONST CHAR8           *Compat;
+    INT32                 CompatLen;
+
+    Compat = FdtGetProp (FdtBase, SubNode, "compatible", &CompatLen);
+    if ((Compat != NULL) &&
+        (CompatLen >= (INT32)(sizeof ("droidvm,pci-boot-fb") - 1)) &&
+        (CompareMem (Compat, "droidvm,pci-boot-fb", sizeof ("droidvm,pci-boot-fb") - 1) == 0))
+    {
+      // Managed by PciHostBridgeDxe as PMemAbove4G for virtio-gpu PCI BAR4;
+      // creating a MemoryAllocationHob here would collide with AddMemorySpace().
+      continue;
+    }
 
     RegProp = FdtGetProp (FdtBase, SubNode, "reg", &PropLen);
     if ((RegProp == NULL) || (PropLen < (AddrCells + SizeCells) * (INT32)sizeof (UINT32))) {
