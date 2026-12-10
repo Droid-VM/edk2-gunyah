@@ -15,6 +15,7 @@
  **/
 
 #include <Base.h>
+#include <Guid/FdtHob.h>
 #include <Guid/SmBios.h>
 #include <IndustryStandard/SmBios.h>
 #include <Library/ArmLib.h>
@@ -23,6 +24,8 @@
 #include <Library/PcdLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/FdtLib.h>
+#include <Library/HobLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -246,10 +249,10 @@ SMBIOS_TABLE_TYPE4 mProcessorInfoType4 = {
     0xFFFF,                // L3CacheHandle;
     0,                     // SerialNumber;
     0,                     // AssetTag;
-    7,                     // PartNumber;
+    0,                     // PartNumber;
     1,                     // CoreCount;
     1,                     // EnabledCoreCount;
-    0,                     // ThreadCount;
+    1,                     // ThreadCount;
     0xEC, // ProcessorCharacteristics; ///< The enumeration value from
           // PROCESSOR_CHARACTERISTIC_FLAGS ProcessorReserved1              :1;
           // ProcessorUnknown                :1;
@@ -603,15 +606,93 @@ EstimateCpuFrequencyMHz (
 }
 
 STATIC
+UINT32
+GetMaxCpuFreqMHzFromFdt (
+  IN FDT_CLIENT_PROTOCOL  *FdtClient
+  )
+{
+  VOID        *Hob;
+  VOID        *Fdt;
+  EFI_STATUS  Status;
+  INT32       Node;
+  INT32       Sub;
+  CONST VOID  *Prop;
+  INT32       Len;
+  UINT64      MaxHz;
+  UINT32      MaxMHz;
+
+  Hob = GetFirstGuidHob (&gFdtHobGuid);
+  if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) != sizeof (UINT64))) {
+    return 0;
+  }
+
+  Fdt = (VOID *)(UINTN)(*(UINT64 *)GET_GUID_HOB_DATA (Hob));
+  if ((Fdt == NULL) || (FdtCheckHeader (Fdt) != 0)) {
+    return 0;
+  }
+
+  MaxHz = 0;
+
+  Node = FdtPathOffset (Fdt, "/cpus");
+  if (Node >= 0) {
+    for (Sub = FdtFirstSubnode (Fdt, Node); Sub >= 0; Sub = FdtNextSubnode (Fdt, Sub)) {
+      Prop = FdtGetProp (Fdt, Sub, "clock-frequency", &Len);
+      if (Prop != NULL) {
+        UINT64  Hz = 0;
+        if (Len == 4) {
+          Hz = (UINT64)Fdt32ToCpu (ReadUnaligned32 (Prop));
+        } else if (Len == 8) {
+          Hz = Fdt64ToCpu (ReadUnaligned64 (Prop));
+        }
+
+        if (Hz > MaxHz) {
+          MaxHz = Hz;
+        }
+      }
+    }
+  }
+
+  Status = FdtClient->FindCompatibleNode (FdtClient, "operating-points-v2", &Node);
+  while (!EFI_ERROR (Status)) {
+    for (Sub = FdtFirstSubnode (Fdt, Node); Sub >= 0; Sub = FdtNextSubnode (Fdt, Sub)) {
+      Prop = FdtGetProp (Fdt, Sub, "opp-hz", &Len);
+      if ((Prop != NULL) && (Len >= 8)) {
+        UINT64  Hz = Fdt64ToCpu (ReadUnaligned64 (Prop));
+        if (Hz > MaxHz) {
+          MaxHz = Hz;
+        }
+      }
+    }
+
+    Status = FdtClient->FindNextCompatibleNode (FdtClient, "operating-points-v2", Node, &Node);
+  }
+
+  if (MaxHz == 0) {
+    return 0;
+  }
+
+  MaxMHz = (UINT32)DivU64x32 (MaxHz, 1000000);
+  if ((MaxMHz < 100) || (MaxMHz > 10000)) {
+    return 0;
+  }
+
+  return MaxMHz;
+}
+
+STATIC
 VOID
 LogCpuInfo(
   IN FDT_CLIENT_PROTOCOL *FdtClient
   )
 {
-  EFI_STATUS Status;
-  INT32 Node;
-  UINT32 Count = 0;
-  UINT32 FreqMHz;
+  EFI_STATUS  Status;
+  INT32       Node;
+  UINT32      Count = 0;
+  UINT32      PmuMHz;
+  UINT32      FdtMaxMHz;
+  UINT32      MaxMHz;
+  UINT32      CurMHz;
+  UINT64      Midr;
 
   Status = FdtClient->FindCompatibleNode (
     FdtClient, "arm,armv8", &Node
@@ -624,16 +705,39 @@ LogCpuInfo(
   }
 
   if (Count != 0) {
-    DEBUG((DEBUG_INFO, "%a: Found %u CPU nodes\n", __func__, Count));
-    mProcessorInfoType4.CoreCount = Count;
-    mProcessorInfoType4.EnabledCoreCount = Count;
+    UINT8  Count8 = (Count > 255) ? 0xFF : (UINT8)Count;
+    DEBUG ((DEBUG_INFO, "%a: Found %u CPU nodes\n", __func__, Count));
+    mProcessorInfoType4.CoreCount         = Count8;
+    mProcessorInfoType4.EnabledCoreCount  = Count8;
+    mProcessorInfoType4.ThreadCount       = Count8;
+    mProcessorInfoType4.CoreCount2        = (UINT16)Count;
+    mProcessorInfoType4.EnabledCoreCount2 = (UINT16)Count;
+    mProcessorInfoType4.ThreadCount2      = (UINT16)Count;
   }
 
-  FreqMHz = EstimateCpuFrequencyMHz ();
-  if (FreqMHz != 0) {
-    DEBUG ((DEBUG_INFO, "%a: Estimated CPU frequency: %u MHz\n", __func__, FreqMHz));
-    mProcessorInfoType4.CurrentSpeed = (UINT16)FreqMHz;
-    mProcessorInfoType4.MaxSpeed     = (UINT16)FreqMHz;
+  Midr = (UINT64)ArmReadMidr ();
+  CopyMem (
+    &mProcessorInfoType4.ProcessorId,
+    &Midr,
+    sizeof (mProcessorInfoType4.ProcessorId)
+    );
+
+  PmuMHz    = EstimateCpuFrequencyMHz ();
+  FdtMaxMHz = GetMaxCpuFreqMHzFromFdt (FdtClient);
+  MaxMHz    = (FdtMaxMHz > PmuMHz) ? FdtMaxMHz : PmuMHz;
+  CurMHz    = (PmuMHz != 0) ? PmuMHz : FdtMaxMHz;
+
+  if (MaxMHz != 0) {
+    DEBUG ((
+      DEBUG_INFO,
+      "%a: CPU frequency: current=%u MHz (PMU), max=%u MHz (FDT=%u MHz)\n",
+      __func__,
+      CurMHz,
+      MaxMHz,
+      FdtMaxMHz
+      ));
+    mProcessorInfoType4.CurrentSpeed = (UINT16)CurMHz;
+    mProcessorInfoType4.MaxSpeed     = (UINT16)MaxMHz;
   }
 
   // TYPE4 Processor Information
