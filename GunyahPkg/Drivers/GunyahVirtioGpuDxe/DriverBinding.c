@@ -9,7 +9,11 @@
 
 **/
 
+#include <PiDxe.h>
+#include <IndustryStandard/Acpi.h>
+#include <Library/BaseLib.h>
 #include <Library/DevicePathLib.h>
+#include <Library/DxeServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -17,6 +21,7 @@
 #include <Protocol/ComponentName2.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/DriverBinding.h>
+#include <Protocol/FdtClient.h>
 #include <Protocol/PciIo.h>
 
 #include "VirtioGpu.h"
@@ -315,6 +320,175 @@ FormatVgpuDevName (
   @return                       Error codes from underlying functions.
 **/
 STATIC
+VOID
+ProbePciBar4BootFb (
+  IN  EFI_DEVICE_PATH_PROTOCOL  *ParentDevicePath,
+  IN  EFI_HANDLE                ParentBusController,
+  IN  EFI_HANDLE                DriverBindingHandle,
+  OUT EFI_PHYSICAL_ADDRESS      *FbBase,
+  OUT UINT64                    *FbSize
+  )
+{
+  EFI_STATUS                         Status;
+  FDT_CLIENT_PROTOCOL                *FdtClient;
+  INT32                              ChosenNode;
+  CONST VOID                         *Prop;
+  UINT32                             PropSize;
+  UINT64                             FdtFbBase;
+  UINT64                             FdtFbSize;
+  EFI_DEVICE_PATH_PROTOCOL           *DevPath;
+  EFI_HANDLE                         PciIoHandle;
+  EFI_PCI_IO_PROTOCOL                *PciIo;
+  VOID                               *Resources;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR  *Desc;
+  EFI_GCD_MEMORY_SPACE_DESCRIPTOR    GcdDesc;
+
+  UINT8                              BarIdx;
+  BOOLEAN                            Matched;
+
+  *FbBase  = 0;
+  *FbSize  = 0;
+  Prop     = NULL;
+  PropSize = 0;
+  Matched  = FALSE;
+
+  Status = gBS->LocateProtocol (&gFdtClientProtocolGuid, NULL, (VOID **)&FdtClient);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: LocateProtocol(FdtClient) failed: %r\n", Status));
+    return;
+  }
+
+  Status = FdtClient->GetOrInsertChosenNode (FdtClient, &ChosenNode);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: GetOrInsertChosenNode failed: %r\n", Status));
+    return;
+  }
+
+  Status = FdtClient->GetNodeProperty (
+                        FdtClient,
+                        ChosenNode,
+                        "droidvm,gpu-boot-fb",
+                        &Prop,
+                        &PropSize
+                        );
+  if (EFI_ERROR (Status) || (PropSize < 2 * sizeof (UINT64))) {
+    DEBUG ((DEBUG_INFO, "GunyahVirtioGpu: no droidvm,gpu-boot-fb property (%r, size=%u)\n", Status, PropSize));
+    return;
+  }
+
+  FdtFbBase = SwapBytes64 (ReadUnaligned64 ((CONST UINT64 *)Prop));
+  FdtFbSize = SwapBytes64 (ReadUnaligned64 ((CONST UINT64 *)Prop + 1));
+  if ((FdtFbBase == 0) || (FdtFbSize == 0)) {
+    return;
+  }
+
+  DevPath = ParentDevicePath;
+  Status  = gBS->LocateDevicePath (
+                   &gEfiPciIoProtocolGuid,
+                   &DevPath,
+                   &PciIoHandle
+                   );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: LocateDevicePath(PciIo) failed: %r\n", Status));
+    return;
+  }
+
+  Status = gBS->OpenProtocol (
+                  PciIoHandle,
+                  &gEfiPciIoProtocolGuid,
+                  (VOID **)&PciIo,
+                  DriverBindingHandle,
+                  ParentBusController,
+                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                  );
+  if (EFI_ERROR (Status) || (PciIo == NULL)) {
+    DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: OpenProtocol(PciIo) failed: %r\n", Status));
+    return;
+  }
+
+  //
+  // PciBusDxe indexes PciBar[] sequentially (64-bit BARs at offsets 0x10/0x18/0x20
+  // land at BarIndex 0/1/2 rather than 0/2/4), so scan all 6 BAR slots and match
+  // the memory BAR whose base and length cover the FDT gpu-boot-fb region.
+  //
+  for (BarIdx = 0; BarIdx < 6; ++BarIdx) {
+    Resources = NULL;
+    Status    = PciIo->GetBarAttributes (PciIo, BarIdx, NULL, &Resources);
+    if (EFI_ERROR (Status) || (Resources == NULL)) {
+      continue;
+    }
+
+    Desc = (EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR *)Resources;
+    if ((Desc->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR) &&
+        (Desc->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) &&
+        (Desc->AddrRangeMin == FdtFbBase) &&
+        (Desc->AddrLen >= FdtFbSize))
+    {
+      Matched = TRUE;
+      FreePool (Resources);
+      break;
+    }
+
+    FreePool (Resources);
+  }
+
+  //
+  // Fallback: verify raw 64-bit PCI BAR4 (config offsets 0x20/0x24) directly.
+  //
+  if (!Matched) {
+    UINT32  Bar4Raw[2];
+    UINT64  Bar4Addr;
+
+    Bar4Raw[0] = 0;
+    Bar4Raw[1] = 0;
+    Status     = PciIo->Pci.Read (PciIo, EfiPciIoWidthUint32, 0x20, 2, Bar4Raw);
+    if (!EFI_ERROR (Status) && ((Bar4Raw[0] & 0x01) == 0) && ((Bar4Raw[0] & 0x06) == 0x04)) {
+      Bar4Addr = ((UINT64)Bar4Raw[1] << 32) | (UINT64)(Bar4Raw[0] & ~0xFULL);
+      if (Bar4Addr == FdtFbBase) {
+        Matched = TRUE;
+      }
+    }
+  }
+
+  if (Matched) {
+    Status = gDS->GetMemorySpaceDescriptor (FdtFbBase, &GcdDesc);
+    if (!EFI_ERROR (Status)) {
+      if ((GcdDesc.Capabilities & EFI_MEMORY_WC) == 0) {
+        Status = gDS->SetMemorySpaceCapabilities (
+                        FdtFbBase,
+                        FdtFbSize,
+                        GcdDesc.Capabilities | EFI_MEMORY_WC
+                        );
+        if (EFI_ERROR (Status)) {
+          DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: SetMemorySpaceCapabilities(WC) failed: %r\n", Status));
+        }
+      }
+
+      Status = gDS->SetMemorySpaceAttributes (FdtFbBase, FdtFbSize, EFI_MEMORY_WC);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_WARN, "GunyahVirtioGpu: SetMemorySpaceAttributes(WC) failed: %r\n", Status));
+      }
+    }
+
+    *FbBase = FdtFbBase;
+    *FbSize = FdtFbSize;
+    DEBUG ((
+      DEBUG_INFO,
+      "GunyahVirtioGpu: using PCI BAR4 linear boot FB [0x%Lx+0x%Lx)\n",
+      FdtFbBase,
+      FdtFbSize
+      ));
+  } else {
+    DEBUG ((
+      DEBUG_WARN,
+      "GunyahVirtioGpu: no PCI BAR matched FDT gpu-boot-fb [0x%Lx+0x%Lx), falling back to RAM\n",
+      FdtFbBase,
+      FdtFbSize
+      ));
+  }
+}
+
+STATIC
 EFI_STATUS
 InitVgpuGop (
   IN OUT VGPU_DEV                  *ParentBus,
@@ -339,6 +513,13 @@ InitVgpuGop (
 
   VgpuGop->Signature = VGPU_GOP_SIG;
   VgpuGop->ParentBus = ParentBus;
+  ProbePciBar4BootFb (
+    ParentDevicePath,
+    ParentBusController,
+    DriverBindingHandle,
+    &VgpuGop->PciBarFbBase,
+    &VgpuGop->PciBarFbSize
+    );
 
   //
   // Format a human-readable controller name for VGPU_GOP, and stash it for
@@ -447,6 +628,30 @@ InitVgpuGop (
   }
 
   //
+  // Start a lightweight 10 Hz periodic flush timer so direct writes to the
+  // linear FrameBufferBase (e.g. by Windows winload.efi) are presented on
+  // the host VirtIo GPU scanout before ExitBootServices().
+  //
+  Status = gBS->CreateEvent (
+                  EVT_TIMER | EVT_NOTIFY_SIGNAL,
+                  TPL_CALLBACK,
+                  GopFlushTimerCallback,
+                  VgpuGop,
+                  &VgpuGop->FlushTimer
+                  );
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->SetTimer (
+                    VgpuGop->FlushTimer,
+                    TimerPeriodic,
+                    EFI_TIMER_PERIOD_MILLISECONDS (100)
+                    );
+    if (EFI_ERROR (Status)) {
+      gBS->CloseEvent (VgpuGop->FlushTimer);
+      VgpuGop->FlushTimer = NULL;
+    }
+  }
+
+  //
   // We're done.
   //
   gBS->RestoreTPL (OldTpl);
@@ -516,6 +721,12 @@ UninitVgpuGop (
   EFI_STATUS  Status;
 
   VgpuGop = ParentBus->Child;
+  if (VgpuGop->FlushTimer != NULL) {
+    gBS->SetTimer (VgpuGop->FlushTimer, TimerCancel, 0);
+    gBS->CloseEvent (VgpuGop->FlushTimer);
+    VgpuGop->FlushTimer = NULL;
+  }
+
   Status  = gBS->UninstallProtocolInterface (
                    VgpuGop->GopHandle,
                    &gEfiGraphicsOutputProtocolGuid,

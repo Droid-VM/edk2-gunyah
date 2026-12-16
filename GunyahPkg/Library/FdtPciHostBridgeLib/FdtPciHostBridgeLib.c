@@ -43,6 +43,7 @@ typedef struct {
 #define DTB_PCI_HOST_RANGE_MMIO64        (BIT25 | BIT24)
 #define DTB_PCI_HOST_RANGE_IO            BIT24
 #define DTB_PCI_HOST_RANGE_TYPEMASK      (BIT25 | BIT24)
+#define DTB_PCI_HOST_RANGE_PREFETCHABLE  BIT30
 
 STATIC
 EFI_STATUS
@@ -93,6 +94,8 @@ ProcessPciHost (
   OUT  UINT64  *Mmio32Size,
   OUT  UINT64  *Mmio64Base,
   OUT  UINT64  *Mmio64Size,
+  OUT  UINT64  *PMmio64Base,
+  OUT  UINT64  *PMmio64Size,
   OUT  UINT32  *BusMin,
   OUT  UINT32  *BusMax
   )
@@ -115,11 +118,12 @@ ProcessPciHost (
   // order to suppress '-Werror=maybe-uninitialized' warnings
   // *incorrectly* emitted by some gcc versions.
   //
-  *IoBase     = 0;
-  *Mmio32Base = 0;
-  *Mmio64Base = MAX_UINT64;
-  *BusMin     = 0;
-  *BusMax     = 0;
+  *IoBase      = 0;
+  *Mmio32Base  = 0;
+  *Mmio64Base  = MAX_UINT64;
+  *PMmio64Base = MAX_UINT64;
+  *BusMin      = 0;
+  *BusMax      = 0;
 
   //
   // *IoSize, *Mmio##Size and IoTranslation are initialized to zero because the
@@ -129,6 +133,7 @@ ProcessPciHost (
   *IoSize       = 0;
   *Mmio32Size   = 0;
   *Mmio64Size   = 0;
+  *PMmio64Size  = 0;
   IoTranslation = 0;
 
   //
@@ -356,18 +361,30 @@ ProcessPciHost (
               ));
           }
         } else {
-          *Mmio64Base       = RangeBase;
-          *Mmio64Size       = RangeSize;
-          Mmio64Translation = RangeTranslation;
+          if ((SwapBytes32 (Record->Type) & DTB_PCI_HOST_RANGE_PREFETCHABLE) != 0) {
+            *PMmio64Base      = RangeBase;
+            *PMmio64Size      = RangeSize;
+            Mmio64Translation = RangeTranslation;
 
-          //
-          // Clamp to CPU physical address limit.
-          //
-          if (*Mmio64Base + *Mmio64Size > AddressLimit) {
-            *Mmio64Size = AddressLimit - *Mmio64Base;
+            if (*PMmio64Base + *PMmio64Size > AddressLimit) {
+              *PMmio64Size = AddressLimit - *PMmio64Base;
+            }
+
+            ASSERT (PcdGet64 (PcdPciMmio64Translation) == Mmio64Translation);
+          } else {
+            *Mmio64Base       = RangeBase;
+            *Mmio64Size       = RangeSize;
+            Mmio64Translation = RangeTranslation;
+
+            //
+            // Clamp to CPU physical address limit.
+            //
+            if (*Mmio64Base + *Mmio64Size > AddressLimit) {
+              *Mmio64Size = AddressLimit - *Mmio64Base;
+            }
+
+            ASSERT (PcdGet64 (PcdPciMmio64Translation) == Mmio64Translation);
           }
-
-          ASSERT (PcdGet64 (PcdPciMmio64Translation) == Mmio64Translation);
         }
 
         break;
@@ -389,6 +406,16 @@ ProcessPciHost (
     return EFI_PROTOCOL_ERROR;
   }
 
+  //
+  // Backward compatibility: if only a single prefetchable MMIO64 range was
+  // provided (e.g. legacy crosvm or --simplefb), treat it as combined MemAbove4G.
+  //
+  if ((*Mmio64Size == 0) && (*PMmio64Size != 0)) {
+    *Mmio64Base  = *PMmio64Base;
+    *Mmio64Size  = *PMmio64Size;
+    *PMmio64Base = MAX_UINT64;
+    *PMmio64Size = 0;
+  }
   //
   // The dynamic PCD PcdPciExpressBaseAddress should have already been set,
   // and should match the value we found in the DT node.
@@ -452,6 +479,7 @@ PciHostBridgeGetRootBridges (
   UINT64                    IoBase, IoSize;
   UINT64                    Mmio32Base, Mmio32Size;
   UINT64                    Mmio64Base, Mmio64Size;
+  UINT64                    PMmio64Base, PMmio64Size;
   UINT32                    BusMin, BusMax;
   EFI_STATUS                Status;
   UINT64                    Attributes;
@@ -476,6 +504,8 @@ PciHostBridgeGetRootBridges (
              &Mmio32Size,
              &Mmio64Base,
              &Mmio64Size,
+             &PMmio64Base,
+             &PMmio64Size,
              &BusMin,
              &BusMax
              );
@@ -530,12 +560,21 @@ PciHostBridgeGetRootBridges (
   }
 
   //
-  // No separate ranges for prefetchable and non-prefetchable BARs
+  // When crosvm advertises a dedicated 64-bit prefetchable window (PMmio64,
+  // e.g. the 64 MiB Gunyah-shared PCI BAR4 linear boot framebuffer), expose
+  // PMemAbove4G separately so PciBusDxe pins virtio-gpu BAR4 to that exact GPA.
   //
-  PMem.Base         = MAX_UINT64;
-  PMem.Limit        = 0;
-  PMemAbove4G.Base  = MAX_UINT64;
-  PMemAbove4G.Limit = 0;
+  PMem.Base  = MAX_UINT64;
+  PMem.Limit = 0;
+  if ((sizeof (UINTN) == sizeof (UINT64)) && (PMmio64Size != 0)) {
+    PMemAbove4G.Base      = PMmio64Base;
+    PMemAbove4G.Limit     = PMmio64Base + PMmio64Size - 1;
+    AllocationAttributes &= ~((UINT64)EFI_PCI_HOST_BRIDGE_COMBINE_MEM_PMEM);
+    AllocationAttributes |= EFI_PCI_HOST_BRIDGE_MEM64_DECODE;
+  } else {
+    PMemAbove4G.Base  = MAX_UINT64;
+    PMemAbove4G.Limit = 0;
+  }
 
   return PciHostBridgeUtilityGetRootBridges (
            Count,
