@@ -39,10 +39,13 @@
   UefiLib
   UefiDriverEntryPoint
   DebugLib
+  FdtLib
+  HobLib
   PrintLib
 
 [Guids]
   gEfiGlobalVariableGuid
+  gFdtHobGuid
 
 [Pcd]
   gArmTokenSpaceGuid.PcdSystemMemoryBase

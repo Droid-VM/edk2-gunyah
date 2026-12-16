@@ -26,6 +26,7 @@
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
   OvmfPkg/OvmfPkg.dec
   GunyahPkg/GunyahPkg.dec
 
@@ -33,6 +34,7 @@
   BaseMemoryLib
   DebugLib
   DevicePathLib
+  DxeServicesTableLib
   MemoryAllocationLib
   PrintLib
   UefiBootServicesTableLib
@@ -44,6 +46,7 @@
   gEfiDevicePathProtocolGuid     ## TO_START ## BY_START
   gEfiGraphicsOutputProtocolGuid ## BY_START
   gEfiPciIoProtocolGuid          ## TO_START
+  gFdtClientProtocolGuid         ## CONSUMES
   gVirtioDeviceProtocolGuid      ## TO_START
 
 [Pcd]
