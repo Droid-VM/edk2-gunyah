@@ -1,0 +1,40 @@
+## @file
+# DroidVM Goldfish Battery ACPI SSDT generator
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = GunyahBatteryAcpiDxe
+  FILE_GUID      = 7C4A2E81-9F3B-4D15-A6E2-83D1F0C4B792
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  ENTRY_POINT    = GunyahBatteryAcpiDxeEntryPoint
+
+[Sources]
+  GunyahBatteryAcpiDxe.c
+  BatterySsdtTemplate.asl
+
+[Packages]
+  EmbeddedPkg/EmbeddedPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  DynamicTablesPkg/DynamicTablesPkg.dec
+
+[LibraryClasses]
+  AmlLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gFdtClientProtocolGuid
+  gEfiAcpiTableProtocolGuid
+
+[Depex]
+  gFdtClientProtocolGuid AND
+  gEfiAcpiTableProtocolGuid
