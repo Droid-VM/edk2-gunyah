@@ -152,6 +152,7 @@ READ_LOCK_STATUS   = TRUE
   INF ArmVirtPkg/KvmtoolCfgMgrDxe/ConfigurationManagerDxe.inf
   INF GunyahPkg/Drivers/GunyahRestrictedDmaPoolAcpiDxe/GunyahRestrictedDmaPoolAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahPoolAcpiDxe/GunyahPoolAcpiDxe.inf
+  INF GunyahPkg/Drivers/GunyahMbiAcpiDxe/GunyahMbiAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahCppcAcpiDxe/GunyahCppcAcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahTpm2AcpiDxe/GunyahTpm2AcpiDxe.inf
   INF GunyahPkg/Drivers/GunyahBatteryAcpiDxe/GunyahBatteryAcpiDxe.inf
@@ -174,7 +175,9 @@ READ_LOCK_STATUS   = TRUE
   #
   INF OvmfPkg/QemuRamfbDxe/QemuRamfbDxe.inf
   INF GunyahPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf
+!if $(VIRTIO_GPU_ENABLE) == TRUE
   INF GunyahPkg/Drivers/GunyahVirtioGpuDxe/GunyahVirtioGpu.inf
+!endif
   INF OvmfPkg/PlatformDxe/Platform.inf
 
   #
