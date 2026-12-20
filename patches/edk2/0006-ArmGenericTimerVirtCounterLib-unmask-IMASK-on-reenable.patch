@@ -1,0 +1,17 @@
+diff --git a/ArmPkg/Library/ArmGenericTimerVirtCounterLib/ArmGenericTimerVirtCounterLib.c b/ArmPkg/Library/ArmGenericTimerVirtCounterLib/ArmGenericTimerVirtCounterLib.c
+index 893125a111..dfeb5379f3 100644
+--- a/ArmPkg/Library/ArmGenericTimerVirtCounterLib/ArmGenericTimerVirtCounterLib.c
++++ b/ArmPkg/Library/ArmGenericTimerVirtCounterLib/ArmGenericTimerVirtCounterLib.c
+@@ -29,6 +29,12 @@ ArmGenericTimerReenableTimer (
+   VOID
+   )
+ {
++  UINTN  TimerCtrlReg;
++
++  TimerCtrlReg  = ArmReadCntvCtl ();
++  TimerCtrlReg &= ~ARM_ARCH_TIMER_IMASK;
++  TimerCtrlReg |= ARM_ARCH_TIMER_ENABLE;
++  ArmWriteCntvCtl (TimerCtrlReg);
+ }
+ 
+ VOID
