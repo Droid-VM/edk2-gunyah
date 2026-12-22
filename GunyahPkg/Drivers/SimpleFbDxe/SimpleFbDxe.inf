@@ -50,7 +50,6 @@
   gGunyahTokenSpaceGuid.PcdFrameBufferWidth
   gGunyahTokenSpaceGuid.PcdFrameBufferHeight
   gGunyahTokenSpaceGuid.PcdFrameBufferBaseAddress
-  gGunyahTokenSpaceGuid.PcdGpuBootFramebufferPciAddress
   gGunyahTokenSpaceGuid.PcdFrameBufferStride
 
 [Depex]

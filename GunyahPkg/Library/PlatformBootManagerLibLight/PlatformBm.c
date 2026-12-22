@@ -892,7 +892,7 @@ TraceGpuBootFramebuffer (
 }
 
 /**
-  Publish the PCI alias only if BAR4 still points at the address mapped by
+  Publish the PCI alias only if a memory BAR covers the address mapped by
   crosvm. BLT continues to use the original mapping of the same pages.
 **/
 STATIC
@@ -979,6 +979,7 @@ BindBootFramebufferToVirtioGpu (
   EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
   EFI_GRAPHICS_OUTPUT_PROTOCOL  *Candidate;
   EFI_PHYSICAL_ADDRESS           PciAddress;
+  EFI_PHYSICAL_ADDRESS           RamAddress;
   EFI_PCI_IO_PROTOCOL           *PciIo;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &Count, &Handles);
@@ -1013,7 +1014,8 @@ BindBootFramebufferToVirtioGpu (
 
   // PCI memory decoding is independent of firmware display ownership.
   // A standalone RAM framebuffer must stay on its original device path.
-  if (!FixedPcdGetBool (PcdBindBootFramebufferToVirtioGpu) ||
+  if (EFI_ERROR (Status) ||
+      !FixedPcdGetBool (PcdBindBootFramebufferToVirtioGpu) ||
       (PcdGet64 (PcdGpuBootFramebufferPciAddress) == 0)) {
     return;
   }
@@ -1050,8 +1052,17 @@ BindBootFramebufferToVirtioGpu (
     return;
   }
 
+  RamAddress = Gop->Mode->FrameBufferBase;
+  PciAddress = PcdGet64 (PcdGpuBootFramebufferPciAddress);
+  Status = UsePciBootFramebuffer (Gpu, Gop, PciAddress);
+  TraceGpuBootFramebuffer ("PCI framebuffer alias", Status, Gop, NULL);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
   Status = gBS->InstallMultipleProtocolInterfaces (&Gpu, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
   if (EFI_ERROR (Status)) {
+    Gop->Mode->FrameBufferBase = RamAddress;
     TraceGpuBootFramebuffer ("install PCI GOP failed", Status, Gop, Gpu);
     return;
   }
@@ -1059,6 +1070,7 @@ BindBootFramebufferToVirtioGpu (
   Status = gBS->UninstallMultipleProtocolInterfaces (Framebuffer, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
   if (EFI_ERROR (Status)) {
     gBS->UninstallMultipleProtocolInterfaces (Gpu, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
+    Gop->Mode->FrameBufferBase = RamAddress;
     TraceGpuBootFramebuffer ("remove vendor GOP failed", Status, Gop, Gpu);
     return;
   }
@@ -1066,12 +1078,6 @@ BindBootFramebufferToVirtioGpu (
   Path = DevicePathFromHandle (Framebuffer);
   EfiBootManagerUpdateConsoleVariable (ConOut, NULL, Path);
   EfiBootManagerUpdateConsoleVariable (ErrOut, NULL, Path);
-  PciAddress = PcdGet64 (PcdGpuBootFramebufferPciAddress);
-  if (PciAddress != 0) {
-    Status = UsePciBootFramebuffer (Gpu, Gop, PciAddress);
-    TraceGpuBootFramebuffer ("PCI framebuffer alias", Status, Gop, NULL);
-  }
-
   TraceGpuBootFramebuffer ("bound to PCI", EFI_SUCCESS, Gop, Gpu);
 }
 
