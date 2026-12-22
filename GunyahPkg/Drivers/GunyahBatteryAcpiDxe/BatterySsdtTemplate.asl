@@ -38,6 +38,9 @@ DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "DRVM  ", "BATTERY ", 1)
       CURR, 32,   // 0x30: BATTERY_CURRENT_NOW (uA magnitude)
       CAVG, 32,   // 0x34: BATTERY_CURRENT_AVG
       CHGF, 32,   // 0x38: BATTERY_CHARGE_FULL_UAH (uAh)
+      Offset (0x44),
+      DCAP, 32,   // Design charge (uAh)
+      DVOL, 32,   // Design voltage (uV)
     }
 
     // Reserve the Goldfish Battery MMIO page in Windows PnP resource management.
@@ -134,7 +137,9 @@ DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "DRVM  ", "BATTERY ", 1)
         {
           Store (5000, Local0)
         }
-        Store (Local0, Index (PBIF, 1))
+        Divide (\_SB.DCAP, 1000, Local1, Local5)
+        If (LEqual (Local5, Zero)) { Store (Local0, Local5) }
+        Store (Local5, Index (PBIF, 1))
         Store (Local0, Index (PBIF, 2))
 
         // Warning = 10%, Low = 5%.
@@ -144,7 +149,8 @@ DefinitionBlock ("BatterySsdtTemplate.aml", "SSDT", 2, "DRVM  ", "BATTERY ", 1)
         Store (Local2, Index (PBIF, 6))
 
         // Voltage in uV -> mV; fall back to 3850 mV if host reports 0.
-        Store (\_SB.VOLT, Local3)
+        Store (\_SB.DVOL, Local3)
+        If (LEqual (Local3, Zero)) { Store (\_SB.VOLT, Local3) }
         Divide (Local3, 1000, Local1, Local3)
         If (LEqual (Local3, Zero))
         {

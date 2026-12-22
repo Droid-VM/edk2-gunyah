@@ -234,7 +234,12 @@ SimpleFbDxeInitialize(
       (EFI_D_INFO,
        "SimpleFbDxe: Retrieve MIPI FrameBuffer parameters from PCD\n"));
 
-  UINT64 MipiFrameBufferAddr = PcdGet64(PcdFrameBufferBaseAddress);
+  // The boot shim publishes this address only after the GPU parcel is accepted.
+  // Both GOP and the BLT implementation must use it before the first pixel write.
+  UINT64 MipiFrameBufferAddr = PcdGet64(PcdGpuBootFramebufferPciAddress);
+  if (MipiFrameBufferAddr == 0) {
+    MipiFrameBufferAddr = PcdGet64(PcdFrameBufferBaseAddress);
+  }
   UINT32 MipiFrameBufferWidth  = PcdGet32(PcdFrameBufferWidth);
   UINT32 MipiFrameBufferHeight = PcdGet32(PcdFrameBufferHeight);
   UINT32 MipiFrameBufferStride = PcdGet32(PcdFrameBufferStride);

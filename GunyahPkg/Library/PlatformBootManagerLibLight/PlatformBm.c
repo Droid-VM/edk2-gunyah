@@ -9,6 +9,7 @@
 
 **/
 
+#include <IndustryStandard/Acpi.h>
 #include <IndustryStandard/Pci22.h>
 #include <IndustryStandard/Virtio095.h>
 #include <IndustryStandard/Virtio10.h>
@@ -16,10 +17,13 @@
 #include <Library/DevicePathLib.h>
 #include <Library/PcdLib.h>
 #include <Library/PlatformBmPrintScLib.h>
+#include <Library/PrintLib.h>
+#include <Library/SerialPortLib.h>
 #include <Library/QemuBootOrderLib.h>
 #include <Library/QemuFwCfgSimpleParserLib.h>
 #include <Library/TpmPlatformHierarchyLib.h>
 #include <Library/UefiBootManagerLib.h>
+#include <Protocol/Cpu.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/GraphicsOutput.h>
@@ -820,6 +824,257 @@ PlatformRegisterOptionsAndKeys (
 // BDS Platform Functions
 //
 
+STATIC
+VOID
+TraceGpuBootFramebuffer (
+  IN CONST CHAR8                   *Stage,
+  IN EFI_STATUS                    Status,
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop OPTIONAL,
+  IN EFI_HANDLE                    Gpu OPTIONAL
+  )
+{
+  CHAR8                              Line[160];
+  UINTN                              Length;
+  EFI_PCI_IO_PROTOCOL                *PciIo;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR  *Bar;
+  UINT8                              Index;
+
+  if (!FixedPcdGetBool (PcdTraceGpuBootFramebuffer)) {
+    return;
+  }
+
+  if ((Gop == NULL) || (Gop->Mode == NULL) || (Gop->Mode->Info == NULL)) {
+    Length = AsciiSPrint (Line, sizeof (Line), "GPU-BOOT-GOP: %a status=%r no-mode\r\n", Stage, Status);
+  } else {
+    Length = AsciiSPrint (
+               Line,
+               sizeof (Line),
+               "GPU-BOOT-GOP: %a status=%r base=0x%Lx size=0x%Lx %ux%u\r\n",
+               Stage,
+               Status,
+               (UINT64)Gop->Mode->FrameBufferBase,
+               (UINT64)Gop->Mode->FrameBufferSize,
+               Gop->Mode->Info->HorizontalResolution,
+               Gop->Mode->Info->VerticalResolution
+               );
+  }
+
+  SerialPortWrite ((UINT8 *)Line, Length);
+  if (Gpu == NULL) {
+    return;
+  }
+
+  Status = gBS->HandleProtocol (Gpu, &gEfiPciIoProtocolGuid, (VOID **)&PciIo);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  for (Index = 0; Index < PCI_MAX_BAR; Index++) {
+    Status = PciIo->GetBarAttributes (PciIo, Index, NULL, (VOID **)&Bar);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    if ((Bar->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR) && (Bar->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM)) {
+      Length = AsciiSPrint (
+                 Line,
+                 sizeof (Line),
+                 "GPU-BOOT-GOP: BAR%u base=0x%Lx size=0x%Lx\r\n",
+                 Index,
+                 Bar->AddrRangeMin,
+                 Bar->AddrLen
+                 );
+      SerialPortWrite ((UINT8 *)Line, Length);
+    }
+
+    FreePool (Bar);
+  }
+}
+
+/**
+  Publish the PCI alias only if BAR4 still points at the address mapped by
+  crosvm. BLT continues to use the original mapping of the same pages.
+**/
+STATIC
+EFI_STATUS
+UsePciBootFramebuffer (
+  IN EFI_HANDLE                    Gpu,
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop,
+  IN EFI_PHYSICAL_ADDRESS          Address
+  )
+{
+  EFI_PCI_IO_PROTOCOL                *PciIo;
+  EFI_ACPI_ADDRESS_SPACE_DESCRIPTOR  *Bar;
+  EFI_CPU_ARCH_PROTOCOL              *Cpu;
+  EFI_STATUS                         Status;
+  UINT64                             Size;
+  BOOLEAN                            Matches;
+  UINT8                              Index;
+
+  Size = ALIGN_VALUE (Gop->Mode->FrameBufferSize, EFI_PAGE_SIZE);
+  Status = gBS->HandleProtocol (Gpu, &gEfiPciIoProtocolGuid, (VOID **)&PciIo);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if ((Address & EFI_PAGE_MASK) != 0) {
+    return EFI_UNSUPPORTED;
+  }
+
+  // PciBusDxe counts a 64-bit BAR as one entry. Its resource index can
+  // differ from the BAR number in PCI configuration space.
+  Matches = FALSE;
+  for (Index = 0; Index < PCI_MAX_BAR; Index++) {
+    Status = PciIo->GetBarAttributes (PciIo, Index, NULL, (VOID **)&Bar);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    Matches = (Bar->Desc == ACPI_ADDRESS_SPACE_DESCRIPTOR) &&
+              (Bar->ResType == ACPI_ADDRESS_SPACE_TYPE_MEM) &&
+              (Address >= Bar->AddrRangeMin) &&
+              (Size <= Bar->AddrLen) &&
+              (Address - Bar->AddrRangeMin <= Bar->AddrLen - Size);
+    FreePool (Bar);
+    if (Matches) {
+      break;
+    }
+  }
+
+  if (!Matches) {
+    return EFI_NOT_FOUND;
+  }
+
+  Status = gBS->LocateProtocol (&gEfiCpuArchProtocolGuid, NULL, (VOID **)&Cpu);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Cpu->SetMemoryAttributes (Cpu, Address, Size, EFI_MEMORY_WT | EFI_MEMORY_XP);
+  if (!EFI_ERROR (Status)) {
+    Gop->Mode->FrameBufferBase = Address;
+  }
+
+  return Status;
+}
+
+/**
+  Give the existing linear boot framebuffer a PCI device path. crosvm keeps
+  presenting the same framebuffer memory until the guest GPU driver takes over.
+  Leave the standalone GOP intact if the VM has no unique VirtIO GPU.
+**/
+STATIC
+VOID
+BindBootFramebufferToVirtioGpu (
+  VOID
+  )
+{
+  EFI_STATUS                    Status;
+  EFI_HANDLE                    *Handles;
+  UINTN                         Count;
+  UINTN                         Index;
+  EFI_HANDLE                    Gpu;
+  EFI_HANDLE                    Framebuffer;
+  EFI_DEVICE_PATH_PROTOCOL      *Path;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Gop;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL  *Candidate;
+  EFI_PHYSICAL_ADDRESS           PciAddress;
+  EFI_PCI_IO_PROTOCOL           *PciIo;
+
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPciIoProtocolGuid, NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Gpu = NULL;
+  for (Index = 0; Index < Count; Index++) {
+    if (IsVirtioPci (Handles[Index], L"Boot framebuffer", VIRTIO_SUBSYSTEM_GPU_DEVICE)) {
+      if (Gpu != NULL) {
+        FreePool (Handles);
+        return;
+      }
+
+      Gpu = Handles[Index];
+    }
+  }
+  FreePool (Handles);
+  if ((Gpu == NULL) || (DevicePathFromHandle (Gpu) == NULL)) {
+    TraceGpuBootFramebuffer ("no PCI GPU path", EFI_NOT_FOUND, NULL, NULL);
+    return;
+  }
+
+  // Keep the PCI GPU's memory BARs enabled for the OS even when no boot GOP
+  // exists. Binding a linear framebuffer below is optional.
+  Status = gBS->HandleProtocol (Gpu, &gEfiPciIoProtocolGuid, (VOID **)&PciIo);
+  if (!EFI_ERROR (Status)) {
+    Status = PciIo->Attributes (PciIo, EfiPciIoAttributeOperationEnable, EFI_PCI_IO_ATTRIBUTE_MEMORY, NULL);
+  }
+  TraceGpuBootFramebuffer ("PCI memory decode", Status, NULL, NULL);
+
+  // PCI memory decoding is independent of firmware display ownership.
+  // A standalone RAM framebuffer must stay on its original device path.
+  if (!FixedPcdGetBool (PcdBindBootFramebufferToVirtioGpu) ||
+      (PcdGet64 (PcdGpuBootFramebufferPciAddress) == 0)) {
+    return;
+  }
+
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiGraphicsOutputProtocolGuid, NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Framebuffer = NULL;
+  Gop = NULL;
+  for (Index = 0; Index < Count; Index++) {
+    Path = DevicePathFromHandle (Handles[Index]);
+    if ((Path == NULL) || (DevicePathType (Path) != HARDWARE_DEVICE_PATH) ||
+        (DevicePathSubType (Path) != HW_VENDOR_DP) ||
+        (DevicePathNodeLength (Path) != sizeof (VENDOR_DEVICE_PATH)) ||
+        !CompareGuid (&((VENDOR_DEVICE_PATH *)Path)->Guid, &gEfiGraphicsOutputProtocolGuid) ||
+        !IsDevicePathEnd (NextDevicePathNode (Path)))
+    {
+      continue;
+    }
+
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiGraphicsOutputProtocolGuid, (VOID **)&Candidate);
+    if (!EFI_ERROR (Status) && (Candidate->Mode != NULL) && (Candidate->Mode->Info != NULL) &&
+        (Candidate->Mode->FrameBufferBase != 0) && (Candidate->Mode->FrameBufferSize != 0)) {
+      Framebuffer = Handles[Index];
+      Gop = Candidate;
+      break;
+    }
+  }
+  FreePool (Handles);
+  if (Framebuffer == NULL) {
+    TraceGpuBootFramebuffer ("no linear vendor GOP", EFI_NOT_FOUND, NULL, Gpu);
+    return;
+  }
+
+  Status = gBS->InstallMultipleProtocolInterfaces (&Gpu, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
+  if (EFI_ERROR (Status)) {
+    TraceGpuBootFramebuffer ("install PCI GOP failed", Status, Gop, Gpu);
+    return;
+  }
+
+  Status = gBS->UninstallMultipleProtocolInterfaces (Framebuffer, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
+  if (EFI_ERROR (Status)) {
+    gBS->UninstallMultipleProtocolInterfaces (Gpu, &gEfiGraphicsOutputProtocolGuid, Gop, NULL);
+    TraceGpuBootFramebuffer ("remove vendor GOP failed", Status, Gop, Gpu);
+    return;
+  }
+
+  Path = DevicePathFromHandle (Framebuffer);
+  EfiBootManagerUpdateConsoleVariable (ConOut, NULL, Path);
+  EfiBootManagerUpdateConsoleVariable (ErrOut, NULL, Path);
+  PciAddress = PcdGet64 (PcdGpuBootFramebufferPciAddress);
+  if (PciAddress != 0) {
+    Status = UsePciBootFramebuffer (Gpu, Gop, PciAddress);
+    TraceGpuBootFramebuffer ("PCI framebuffer alias", Status, Gop, NULL);
+  }
+
+  TraceGpuBootFramebuffer ("bound to PCI", EFI_SUCCESS, Gop, Gpu);
+}
+
 /**
   Do the platform init, can be customized by OEM/IBV
   Possible things that can be done in PlatformBootManagerBeforeConsole:
@@ -874,6 +1129,7 @@ PlatformBootManagerBeforeConsole (
   // step), and connect them non-recursively. This should produce a number of
   // child handles with GOPs on them.
   //
+  BindBootFramebufferToVirtioGpu ();
   FilterAndProcess (&gEfiPciIoProtocolGuid, IsPciDisplay, Connect);
 
   //
@@ -1052,9 +1308,25 @@ PlatformBootManagerAfterConsole (
   VOID
   )
 {
-  RETURN_STATUS  Status;
-  BOOLEAN        Uninstall;
-  BOOLEAN        ShellEnabled;
+  RETURN_STATUS                 Status;
+  BOOLEAN                       Uninstall;
+  BOOLEAN                       ShellEnabled;
+  EFI_STATUS                    GopStatus;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL  *ConsoleGop;
+
+  if (FixedPcdGetBool (PcdTraceGpuBootFramebuffer)) {
+    ConsoleGop = NULL;
+    GopStatus = EFI_NOT_FOUND;
+    if (gST->ConsoleOutHandle != NULL) {
+      GopStatus = gBS->HandleProtocol (
+                        gST->ConsoleOutHandle,
+                        &gEfiGraphicsOutputProtocolGuid,
+                        (VOID **)&ConsoleGop
+                        );
+    }
+
+    TraceGpuBootFramebuffer ("console GOP", GopStatus, ConsoleGop, NULL);
+  }
 
   //
   // Show the splash screen.
