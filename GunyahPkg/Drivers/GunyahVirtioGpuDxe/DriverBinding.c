@@ -776,6 +776,20 @@ VirtioGpuDriverBindingSupported (
   EFI_STATUS              Status;
   VIRTIO_DEVICE_PROTOCOL  *VirtIo;
 
+  // A validated boot framebuffer already owns this controller. Do not
+  // replace its scanout while recursively connecting PCI devices.
+  Status = gBS->OpenProtocol (
+                  ControllerHandle,
+                  &gEfiGraphicsOutputProtocolGuid,
+                  NULL,
+                  This->DriverBindingHandle,
+                  ControllerHandle,
+                  EFI_OPEN_PROTOCOL_TEST_PROTOCOL
+                  );
+  if (!EFI_ERROR (Status)) {
+    return EFI_UNSUPPORTED;
+  }
+
   //
   // - If RemainingDevicePath is NULL: the caller is interested in creating all
   //   child handles.

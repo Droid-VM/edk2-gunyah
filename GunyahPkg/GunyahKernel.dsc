@@ -143,6 +143,8 @@
 !endif
 
 [PcdsFixedAtBuild.common]
+  gGunyahTokenSpaceGuid.PcdBindBootFramebufferToVirtioGpu|TRUE
+  gGunyahTokenSpaceGuid.PcdTraceGpuBootFramebuffer|FALSE
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFdBaseAddress|0x80000000
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfFirmwareFdSize|0x400000
   gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x4000
