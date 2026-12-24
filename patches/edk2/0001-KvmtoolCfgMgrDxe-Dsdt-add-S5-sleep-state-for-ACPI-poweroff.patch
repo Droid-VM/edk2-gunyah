@@ -1,10 +1,38 @@
 diff --git a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
-index 13d1e1d8..dd8d9eb9 100644
+index 13d1e1d8..b8a1c3f1 100644
 --- a/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
 +++ b/ArmVirtPkg/KvmtoolCfgMgrDxe/AslTables/Dsdt.asl
-@@ -18,4 +18,16 @@ DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "ARMLTD", "ARM-KVMT", 1) {
+@@ -18,4 +18,44 @@ DefinitionBlock ("DsdtTable.aml", "DSDT", 2, "ARMLTD", "ARM-KVMT", 1) {
      // Therefore, add an empty stub for DSDT.
      //
++
++    //
++    // Platform-Wide OSPM Capabilities (_OSC) for ACPI 6.3 CPPC v3 + LPI.
++    // Windows-on-ARM requires _SB._OSC to acknowledge CPPC (bit 5),
++    // CPPC v2 (bit 6), OS-coordinated LPI (bit 9), and Diverse Highest
++    // Performance (bit 12) before enabling per-CPU _CPC performance scaling.
++    //
++    Method (_OSC, 4, NotSerialized) {
++      CreateDWordField (Arg3, 0, CDW1)
++      If (LEqual (Arg0, ToUUID ("0811B06E-4A27-44F9-8D60-3CBBC22E7B48"))) {
++        If (LNotEqual (Arg1, One)) {
++          Or (CDW1, 0x08, CDW1)
++        }
++        If (LGreaterEqual (Arg2, 2)) {
++          CreateDWordField (Arg3, 4, CDW2)
++          Store (CDW2, Local0)
++          // Bit 5: CPPC, Bit 6: CPPC2, Bit 9: OSLPI, Bit 12: CPPC Diverse High
++          And (CDW2, 0x1260, CDW2)
++          If (LNotEqual (Local0, CDW2)) {
++            Or (CDW1, 0x10, CDW1)
++          }
++        }
++        Return (Arg3)
++      } Else {
++        Or (CDW1, 0x04, CDW1)
++        Return (Arg3)
++      }
++    }
    } // Scope (_SB)
 +
 +  //

@@ -29,6 +29,7 @@
   QemuKernel.c
 
 [Packages]
+  GunyahPkg/GunyahPkg.dec
   MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
   OvmfPkg/OvmfPkg.dec
@@ -44,6 +45,8 @@
   MemoryAllocationLib
   PcdLib
   PlatformBmPrintScLib
+  PrintLib
+  SerialPortLib
   QemuBootOrderLib
   QemuFwCfgSimpleParserLib
   QemuLoadImageLib
@@ -56,6 +59,8 @@
   PlatformBootManagerCommonLib
 
 [FixedPcd]
+  gGunyahTokenSpaceGuid.PcdBindBootFramebufferToVirtioGpu
+  gGunyahTokenSpaceGuid.PcdTraceGpuBootFramebuffer
   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultBaudRate
   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultDataBits
   gEfiMdePkgTokenSpaceGuid.PcdUartDefaultParity
@@ -63,6 +68,7 @@
   gUefiOvmfPkgTokenSpaceGuid.PcdUninstallMemAttrProtocol
 
 [Pcd]
+  gGunyahTokenSpaceGuid.PcdGpuBootFramebufferPciAddress
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut
   gUefiOvmfPkgTokenSpaceGuid.PcdTerminalTypeGuidBuffer
 
@@ -74,6 +80,8 @@
   gUiAppFileGuid
 
 [Protocols]
+  gEfiCpuArchProtocolGuid
+  gEfiPciIoProtocolGuid
   gEfiFirmwareVolume2ProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiMemoryAttributeProtocolGuid

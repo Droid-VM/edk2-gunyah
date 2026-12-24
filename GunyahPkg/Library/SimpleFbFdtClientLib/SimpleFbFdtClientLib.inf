@@ -33,11 +33,15 @@
 [Protocols]
   gFdtClientProtocolGuid                                ## CONSUMES
 
+[FixedPcd]
+  gGunyahTokenSpaceGuid.PcdBindBootFramebufferToVirtioGpu
+
 [Pcd]
   gGunyahTokenSpaceGuid.PcdFrameBufferWidth
   gGunyahTokenSpaceGuid.PcdFrameBufferHeight
   gGunyahTokenSpaceGuid.PcdFrameBufferBaseAddress
   gGunyahTokenSpaceGuid.PcdFrameBufferStride
+  gGunyahTokenSpaceGuid.PcdGpuBootFramebufferPciAddress
 
 [Depex]
   gFdtClientProtocolGuid

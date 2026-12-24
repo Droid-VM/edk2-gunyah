@@ -34,6 +34,8 @@
 
 
 [PcdsFixedAtBuild.common]
+  gGunyahTokenSpaceGuid.PcdBindBootFramebufferToVirtioGpu|FALSE|BOOLEAN|0x00000002
+  gGunyahTokenSpaceGuid.PcdTraceGpuBootFramebuffer|FALSE|BOOLEAN|0x00000003
   ## PL030 RealTimeClock
   gGunyahTokenSpaceGuid.PcdPL030RtcPpmAccuracy|300000000|UINT32|0x00000001
 
@@ -49,3 +51,5 @@
   ## one, and the layout is then packed (width * 4) -- which is what every simple-framebuffer
   ## node written before host-side row padding described, so zero must keep meaning that.
   gGunyahTokenSpaceGuid.PcdFrameBufferStride|0|UINT32|0x10000003
+  # Optional detected PCI alias of the existing shared RAM framebuffer.
+  gGunyahTokenSpaceGuid.PcdGpuBootFramebufferPciAddress|0|UINT64|0x10000004

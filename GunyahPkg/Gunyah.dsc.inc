@@ -367,3 +367,6 @@
   GunyahPkg/Drivers/GunyahRestrictedDmaPoolAcpiDxe/GunyahRestrictedDmaPoolAcpiDxe.inf
   GunyahPkg/Drivers/GunyahPoolAcpiDxe/GunyahPoolAcpiDxe.inf
   GunyahPkg/Drivers/GunyahMbiAcpiDxe/GunyahMbiAcpiDxe.inf
+  GunyahPkg/Drivers/GunyahCppcAcpiDxe/GunyahCppcAcpiDxe.inf
+  GunyahPkg/Drivers/GunyahTpm2AcpiDxe/GunyahTpm2AcpiDxe.inf
+  GunyahPkg/Drivers/GunyahBatteryAcpiDxe/GunyahBatteryAcpiDxe.inf

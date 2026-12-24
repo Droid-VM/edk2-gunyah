@@ -129,6 +129,18 @@ SimpleFbFdtClientLibConstructor (
 
   DEBUG ((DEBUG_INFO, "Found Simple Framebuffer @ 0x%Lx\n", FramebufferBaseAddress));
 
+  // Do not import a PCI alias in the standalone framebuffer firmware.
+  PropertyValue = 0;
+  if (FixedPcdGetBool (PcdBindBootFramebufferToVirtioGpu)) {
+    Status = ReadPropertyInFdt (FdtClient, Node, "droidvm,pci-framebuffer", sizeof (UINT64), &PropertyValue);
+    if (RETURN_ERROR (Status)) {
+      PropertyValue = 0;
+    }
+  }
+
+  PcdStatus = PcdSet64S (PcdGpuBootFramebufferPciAddress, PropertyValue);
+  ASSERT_RETURN_ERROR (PcdStatus);
+
   /* Framebuffer height */
   Status = ReadPropertyInFdt (FdtClient, Node, "height", sizeof (UINT32), &PropertyValue);
   if (RETURN_ERROR (Status)) {

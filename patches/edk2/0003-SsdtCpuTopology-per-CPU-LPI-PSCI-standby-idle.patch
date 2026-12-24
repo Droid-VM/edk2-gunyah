@@ -46,8 +46,8 @@ index 311010b9..a9e85e20 100644
 +  }
 +
 +  Status = AmlAddLpiState (
-+             1,             // MinResidency (us)
-+             1,             // WorstCaseWakeLatency (us)
++             50,            // MinResidency (us)
++             15,            // WorstCaseWakeLatency (us)
 +             1,             // Flags: bit0 = state enabled
 +             0,             // ArchFlags: no arch context lost (standby)
 +             0,             // ResCntFreq

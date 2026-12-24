@@ -1,0 +1,22 @@
+diff --git a/ArmPkg/Drivers/ArmGicDxe/GicV3/ArmGicV3Dxe.c b/ArmPkg/Drivers/ArmGicDxe/GicV3/ArmGicV3Dxe.c
+index 5fd28e3f57..ab2322ec9b 100644
+--- a/ArmPkg/Drivers/ArmGicDxe/GicV3/ArmGicV3Dxe.c
++++ b/ArmPkg/Drivers/ArmGicDxe/GicV3/ArmGicV3Dxe.c
+@@ -737,6 +737,17 @@ GicV3ExitBootServicesEvent (
+ 
+   // Disable Gic Distributor
+   ArmGicDisableDistributor (mGicDistributorBase);
++
++  // Virtual distributors with a single security state (GICD_TYPER.SecurityExtn == 0)
++  // can lose GICD_CTLR.DS when disabled. Restore DS with interrupt groups off.
++  if ((MmioRead32 (mGicDistributorBase + 4) & BIT10) == 0) {
++    UINT32  Control;
++
++    Control = MmioRead32 (mGicDistributorBase);
++    if ((Control & (BIT0 | BIT1 | BIT2 | BIT6)) == 0) {
++      MmioWrite32 (mGicDistributorBase, Control | BIT6);
++    }
++  }
+ }
+ 
+ /**
