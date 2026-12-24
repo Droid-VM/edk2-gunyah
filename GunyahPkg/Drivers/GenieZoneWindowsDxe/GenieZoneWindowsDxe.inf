@@ -1,0 +1,47 @@
+## @file
+# Lets Windows run on MediaTek GenieZone
+#
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = GenieZoneWindowsDxe
+  FILE_GUID      = 2D9C7E54-8B1F-4A63-A0E7-5C3B94D1F826
+  VERSION_STRING = 1.0
+  MODULE_TYPE    = DXE_DRIVER
+  ENTRY_POINT    = GenieZoneWindowsDxeEntryPoint
+
+[Sources.AARCH64]
+  GenieZoneWindowsDxe.c
+  ParkedCpu.S
+  KernelFixups.c
+  KernelFixups.h
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  ArmHvcLib
+  ArmLib
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  MemoryAllocationLib
+  PeCoffGetEntryPointLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Protocols]
+  gEfiAcpiSdtProtocolGuid
+  gEfiLoadedImageProtocolGuid
+
+[Guids]
+  gEfiEventExitBootServicesGuid
+
+[Depex]
+  gEfiAcpiSdtProtocolGuid
