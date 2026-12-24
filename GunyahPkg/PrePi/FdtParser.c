@@ -5,8 +5,45 @@
  */
 
 #include <Uefi.h>
+#include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/FdtLib.h>
+
+/**
+  Find the boot framebuffer crosvm puts in virtio-gpu's BAR4.
+
+  It is PCI address space, which PciHostBridgeDxe adds to the memory map, and
+  crosvm leaves it out of /memory. For a protected VM that does not last: when
+  the VM starts, the Gunyah resource manager writes /memory anew from everything
+  the host has given the VM, and the framebuffer is back in it.
+**/
+STATIC
+BOOLEAN
+FindPciBootFramebuffer (
+  IN  CONST VOID  *DeviceTreeBlob,
+  OUT UINT64      *Base,
+  OUT UINT64      *Size
+  )
+{
+  INT32         Node;
+  INT32         Length;
+  CONST UINT32  *Reg;
+
+  Node = FdtNodeOffsetByCompatible (DeviceTreeBlob, -1, "droidvm,pci-boot-fb");
+  if (Node < 0) {
+    return FALSE;
+  }
+
+  // crosvm gives /reserved-memory two cells for addresses and two for sizes.
+  Reg = FdtGetProp (DeviceTreeBlob, Node, "reg", &Length);
+  if ((Reg == NULL) || (Length != 4 * sizeof (UINT32))) {
+    return FALSE;
+  }
+
+  *Base = LShiftU64 (Fdt32ToCpu (Reg[0]), 32) | Fdt32ToCpu (Reg[1]);
+  *Size = LShiftU64 (Fdt32ToCpu (Reg[2]), 32) | Fdt32ToCpu (Reg[3]);
+  return *Size != 0;
+}
 
 BOOLEAN
 FindMemnode (
@@ -25,6 +62,8 @@ FindMemnode (
   INT32        Index;
   UINT64       Base;
   UINT64       Size;
+  UINT64       FramebufferBase;
+  UINT64       FramebufferSize;
 
   if (FdtCheckHeader (DeviceTreeBlob) != 0) {
     return FALSE;
@@ -85,6 +124,12 @@ FindMemnode (
 
     // Subtraction avoids overflowing Base + Size for malformed ranges.
     if ((FirmwareBase >= Base) && (FirmwareBase - Base < Size)) {
+      if (FindPciBootFramebuffer (DeviceTreeBlob, &FramebufferBase, &FramebufferSize) &&
+          (FramebufferBase > FirmwareBase) && (FramebufferBase - Base < Size))
+      {
+        Size = FramebufferBase - Base;
+      }
+
       *SystemMemoryBase = Base;
       *SystemMemorySize = Size;
       return TRUE;
@@ -112,6 +157,10 @@ CopyFdt (
   CONST INT32  *Prop;
   CONST INT32  *FramebufferReg;
   INT32        MemoryReg[256];
+  UINT64       Base;
+  UINT64       PciFramebufferBase;
+  UINT64       PciFramebufferSize;
+  BOOLEAN      HavePciFramebuffer;
 
   FdtPack (FdtSource);
   CopyMem (FdtDest, FdtSource, FdtTotalSize (FdtSource));
@@ -136,6 +185,12 @@ CopyFdt (
     return;
   }
 
+  HavePciFramebuffer = FindPciBootFramebuffer (
+                         FdtDest,
+                         &PciFramebufferBase,
+                         &PciFramebufferSize
+                         );
+
   Kept = 0;
   for (Index = 0; Index < Length / sizeof (INT32); Index += Cells) {
     FramebufferNode = -1;
@@ -151,6 +206,19 @@ CopyFdt (
           (FramebufferLength == Cells * sizeof (INT32)) &&
           (CompareMem (&Prop[Index], FramebufferReg, FramebufferLength) == 0)) {
         break;
+      }
+    }
+
+    // The PCI boot framebuffer as a bank of its own: HighMemDxe would add it as RAM.
+    // FindMemnode cuts it off the bank the firmware runs from.
+    if ((FramebufferNode < 0) && HavePciFramebuffer &&
+        (AddressCells == 2) && (SizeCells == 2))
+    {
+      Base = LShiftU64 (Fdt32ToCpu (Prop[Index]), 32) | Fdt32ToCpu (Prop[Index + 1]);
+      if ((Base >= PciFramebufferBase) &&
+          (Base - PciFramebufferBase < PciFramebufferSize))
+      {
+        continue;
       }
     }
 
