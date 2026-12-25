@@ -1,0 +1,28 @@
+diff --git a/OvmfPkg/Virtio10Dxe/Virtio10.c b/OvmfPkg/Virtio10Dxe/Virtio10.c
+--- a/OvmfPkg/Virtio10Dxe/Virtio10.c
++++ b/OvmfPkg/Virtio10Dxe/Virtio10.c
+@@ -1027,18 +1027,12 @@ Virtio10BindingSupported (
+   {
+     //
+-    // The virtio-vga device is special. It can be driven both as a VGA device
+-    // with a linear framebuffer, and through its underlying, modern,
+-    // virtio-gpu-pci device, which has no linear framebuffer itself. For
+-    // compatibility with guest OSes that insist on inheriting a linear
+-    // framebuffer from the firmware, we should leave virtio-vga to
+-    // QemuVideoDxe, and support only virtio-gpu-pci here.
++    // Upstream leaves a virtio-gpu of class PCI_CLASS_DISPLAY_VGA (QEMU's
++    // virtio-vga) to QemuVideoDxe. This platform has no QemuVideoDxe, and
++    // crosvm gives its virtio-gpu that class, because Windows hands the boot
++    // display over to a VGA compatible adapter only. GunyahVirtioGpuDxe drives
++    // it, with a linear framebuffer.
+     //
+-    // Both virtio-vga and virtio-gpu-pci have DeviceId 0x1050, but only the
+-    // former has device class PCI_CLASS_DISPLAY_VGA.
+-    //
+-    if ((Pci.Hdr.DeviceId != 0x1050) || !IS_PCI_VGA (&Pci)) {
+-      Status = EFI_SUCCESS;
+-    }
++    Status = EFI_SUCCESS;
+   }
+ 
+ CloseProtocol:
