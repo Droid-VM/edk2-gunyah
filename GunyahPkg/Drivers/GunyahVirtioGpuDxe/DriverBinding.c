@@ -630,11 +630,12 @@ InitVgpuGop (
   //
   // Start a lightweight 10 Hz periodic flush timer so direct writes to the
   // linear FrameBufferBase (e.g. by Windows winload.efi) are presented on
-  // the host VirtIo GPU scanout before ExitBootServices().
+  // the host VirtIo GPU scanout before ExitBootServices(). It uses the control
+  // queue, so nothing that calls Blt() may interrupt it: see GopBlt().
   //
   Status = gBS->CreateEvent (
                   EVT_TIMER | EVT_NOTIFY_SIGNAL,
-                  TPL_CALLBACK,
+                  TPL_NOTIFY,
                   GopFlushTimerCallback,
                   VgpuGop,
                   &VgpuGop->FlushTimer

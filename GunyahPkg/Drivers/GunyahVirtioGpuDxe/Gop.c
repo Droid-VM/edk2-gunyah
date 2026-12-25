@@ -379,7 +379,8 @@ GopSetMode (
   BOOLEAN     NewBackingStoreIsPciBar;
 
   NewBackingStoreIsPciBar = FALSE;
-  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+  // See GopBlt() for the level.
+  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
 
   if (!This->Mode) {
     // SetMode() call in InitVgpuGop() triggers this.
@@ -683,9 +684,10 @@ GopBlt (
 
   //
   // Serialize BackingStore + VirtIo control-queue access against the periodic
-  // framebuffer flush timer.
+  // framebuffer flush timer. GraphicsConsoleDxe calls us at TPL_NOTIFY, and
+  // RaiseTPL() must not be used to lower the level.
   //
-  OldTpl = gBS->RaiseTPL (TPL_CALLBACK);
+  OldTpl = gBS->RaiseTPL (TPL_NOTIFY);
 
   //
   // Render the request. For requests that do not modify the display, there
