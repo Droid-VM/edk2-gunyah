@@ -88,19 +88,13 @@ LibGetTime (
     }
   }
 
+  // crosvm exposes the host's current Unix time in UTC on every read.
   EpochSeconds = MmioRead32 (mPL030RtcBase + PL030_RTC_DR_DATA_REGISTER);
-
-  // Adjust for the correct time zone
-  // The timezone setting also reflects the DST setting of the clock
-  if (Time->TimeZone != EFI_UNSPECIFIED_TIMEZONE) {
-    EpochSeconds += Time->TimeZone * SEC_PER_MIN;
-  } else if ((Time->Daylight & EFI_TIME_IN_DAYLIGHT) == EFI_TIME_IN_DAYLIGHT) {
-    // Convert to adjusted time, i.e. spring forwards one hour
-    EpochSeconds += SEC_PER_HOUR;
-  }
-
-  // Convert from internal 32-bit time to UEFI time
   EpochToEfiTime (EpochSeconds, Time);
+  Time->Pad1     = 0;
+  Time->TimeZone = 0;
+  Time->Daylight = 0;
+  Time->Pad2     = 0;
 
   // Update the Capabilities info
   if (Capabilities != NULL) {
